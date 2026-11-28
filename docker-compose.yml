@@ -1,0 +1,35 @@
+# Single-Container Docker Compose für hAI.LANPortal (Standalone Web-App aus diesem Repo)
+# Hinweis: Für die direkte Flask-Integration in dein bestehendes hAI.LANSCAN-Repository
+# siehe docker-integration/docker-compose.yml (nutzt dort direkt dein hai-lanscan-data Volume).
+
+services:
+  lanportal:
+    build: .
+    container_name: hai-lanportal
+    restart: unless-stopped
+    ports:
+      - "${LANPORTAL_PORT:-3088}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      LANPORTAL_DB: /data/lanportal.db
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ALLOWED_NETWORKS: ${ALLOWED_NETWORKS:-192.168.178.0/24}
+    volumes:
+      - lanportal-data:/data
+    networks:
+      - highfishnetwork
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    stop_grace_period: 15s
+
+volumes:
+  lanportal-data:
+    name: hai-lanportal-data
+
+networks:
+  highfishnetwork:
+    external: true
+    name: highfishnetwork

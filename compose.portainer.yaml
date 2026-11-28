@@ -1,0 +1,34 @@
+# Portainer-Stack für hAI.LANPortal (zieht das fertig gebaute Image direkt von GHCR)
+# Hinweis: Image-Namen ggf. an deinen tatsächlichen GitHub-Repository-Namen (kleingeschrieben) anpassen.
+
+services:
+  lanportal:
+    image: ghcr.io/jbkunama1/hai.lanportal:${LANPORTAL_VERSION:-latest}
+    container_name: hai-lanportal
+    restart: unless-stopped
+    ports:
+      - "${LANPORTAL_PORT:-3088}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      LANPORTAL_DB: /data/lanportal.db
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ALLOWED_NETWORKS: ${ALLOWED_NETWORKS:-192.168.178.0/24}
+    volumes:
+      - lanportal-data:/data
+    networks:
+      - highfishnetwork
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    stop_grace_period: 15s
+
+volumes:
+  lanportal-data:
+    name: hai-lanportal-data
+
+networks:
+  highfishnetwork:
+    external: true
+    name: highfishnetwork

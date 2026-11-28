@@ -1256,7 +1256,7 @@ const BUNDLE_FILES: Array<{ relPath: string; label: string; description: string 
   { relPath: 'static/portal.css', label: 'static/portal.css', description: 'Portal-Stylesheet kompatibel zu allen hAI.LANSCAN-Themes' },
   { relPath: 'static/portal.js', label: 'static/portal.js', description: 'XSS-sicherer Client (Suche, 1-Klick-Übernahme, Karten-Dialog)' },
   { relPath: 'Dockerfile', label: 'Dockerfile', description: 'Single-Container Image (Non-Root UID 10001, Gunicorn)' },
-  { relPath: 'compose.yaml', label: 'compose.yaml', description: 'Docker Compose / Portainer Stack mit hai-lanscan-data & highfishnetwork' },
+  { relPath: 'docker-compose.yml', label: 'docker-compose.yml', description: 'Docker Compose / Portainer Stack mit hai-lanscan-data & highfishnetwork' },
 ];
 
 app.get('/api/export/docker-bundle', requireAuth, (_req, res) => {

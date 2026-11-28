@@ -1,0 +1,81 @@
+# Single-Container Docker Compose für hAI.LANPortal + hAI.LANSCAN (Flask + SQLite)
+# Behält core.py, discovery.py und deine bestehende SQLite-Datenbank in hai-lanscan-data unverändert bei.
+
+services:
+  lanscan:
+    build: .
+    container_name: hai-lanscan
+    restart: unless-stopped
+    ports:
+      - "${LANSCAN_PORT:-8088}:8080"
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD (min 12 chars)}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY (min 32 chars)}
+      MCP_TOKEN: ${MCP_TOKEN:-}
+      ALLOWED_NETWORKS: ${ALLOWED_NETWORKS:-192.168.178.0/24}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRUSTED_HOSTS: ${TRUSTED_HOSTS:-}
+    volumes:
+      # Übernimmt automatisch deine bestehende hAI.LANSCAN SQLite-Datenbank!
+      - lanscan-data:/data
+    networks:
+      - highfishnetwork
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    stop_grace_period: 15s
+
+  # Optional: Bestehende hAI.LANSCAN Sidecars (bei Bedarf einkommentieren)
+  # mcp:
+  #   build: .
+  #   container_name: hai-lanscan-mcp
+  #   command: ["python", "integrations.py", "mcp"]
+  #   restart: unless-stopped
+  #   depends_on: [lanscan]
+  #   ports:
+  #     - "8089:8089"
+  #   environment:
+  #     LANSCAN_URL: http://hai-lanscan:8080
+  #     MCP_TOKEN: ${MCP_TOKEN:?Set MCP_TOKEN}
+  #     MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-192.168.178.1:*,127.0.0.1:*,localhost:*,hai-lanscan-mcp:*}
+  #   networks: [highfishnetwork]
+  #   cap_drop: [ALL]
+  #   security_opt: ["no-new-privileges:true"]
+  #   healthcheck:
+  #     disable: true
+
+  # telegram:
+  #   build: .
+  #   container_name: hai-lanscan-telegram
+  #   command: ["python", "telegram_ui.py"]
+  #   restart: unless-stopped
+  #   depends_on: [lanscan]
+  #   environment:
+  #     LANSCAN_URL: http://hai-lanscan:8080
+  #     MCP_TOKEN: ${MCP_TOKEN:?Set MCP_TOKEN}
+  #     TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+  #     TELEGRAM_ADMIN_IDS: ${TELEGRAM_ADMIN_IDS:-}
+  #     TELEGRAM_REPORT_TIME: ${TELEGRAM_REPORT_TIME:-08:00}
+  #     TELEGRAM_TIMEZONE: ${TELEGRAM_TIMEZONE:-Europe/Berlin}
+  #   volumes:
+  #     - bot-data:/botdata
+  #   networks: [highfishnetwork]
+  #   cap_drop: [ALL]
+  #   security_opt: ["no-new-privileges:true"]
+  #   healthcheck:
+  #     disable: true
+
+volumes:
+  lanscan-data:
+    name: hai-lanscan-data
+    # Falls du einen komplett NEUEN Portainer-Stack anlegst (statt den bestehenden
+    # hAI.LANSCAN-Stack zu aktualisieren), folgende Zeile einkommentieren:
+    # external: true
+  # bot-data:
+  #   name: hai-lanscan-bot-data
+
+networks:
+  highfishnetwork:
+    external: true
+    name: highfishnetwork
