@@ -1,0 +1,6 @@
+{
+  "name": "hAI.LANPortal",
+  "description": "Einheitliches, mobile-freundliches LAN-Kartenportal und integrierter hAI.LANSCAN Netzwerk-Scanner in einem Container.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

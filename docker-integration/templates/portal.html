@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="de" data-theme="{{ config.theme }}" data-palette="ocean">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <title>hAI.LANPortal · LAN-Dashboard &amp; Scanner</title>
+  <link rel="stylesheet" href="/static/v1.css">
+  <link rel="stylesheet" href="/static/portal.css">
+</head>
+<body>
+  <header class="portal-topbar">
+    <a href="/" class="portal-brand">hAI.LANPortal</a>
+    <nav class="portal-desktop-nav" aria-label="Hauptnavigation">
+      <a href="/" class="is-active">Portal</a>
+      <a href="/scanner">Scanner</a>
+      <a href="/discovery">Discovery</a>
+      <a href="/scanner#admin">Admin</a>
+    </nav>
+    <div class="portal-topbar-actions">
+      <button id="btnNewCard" type="button" class="primary compact">+ Neue Karte</button>
+    </div>
+  </header>
+
+  <main class="portal-main">
+    <div class="portal-toolbar">
+      <div>
+        <h1>LAN-Portal</h1>
+        <p id="portalStats" class="portal-meta">Lade Karten…</p>
+      </div>
+      <div class="portal-toolbar-right">
+        {% include '_appearance.html' %}
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="ghost-btn">Abmelden</button>
+        </form>
+      </div>
+    </div>
+
+    <p id="portalMessage" class="portal-toast" role="status" aria-live="polite"></p>
+
+    <details id="suggestionsPanel" class="suggestions-panel" open>
+      <summary>
+        <span id="suggestionsHeading">Neue Funde aus LANSCAN</span>
+        <span id="suggestionsSub" class="portal-meta"></span>
+      </summary>
+      <div id="suggestionsList" class="suggestions-list"></div>
+      <div id="dismissedFooter" class="dismissed-footer hidden">
+        <button id="btnResetDismissed" type="button" class="link-btn">Ignorierte Vorschläge wiederherstellen</button>
+      </div>
+    </details>
+
+    <section class="filter-bar" aria-label="Suche und Gruppenfilter">
+      <input id="portalSearch" type="search" placeholder="Dienst, IP, Port oder Notiz suchen…" aria-label="Karten durchsuchen">
+      <div id="groupFilters" class="segmented-bar" role="tablist"></div>
+    </section>
+
+    <div id="portalContent"></div>
+  </main>
+
+  <dialog id="cardDialog" class="portal-dialog">
+    <div class="dialog-header">
+      <h2 id="cardDialogTitle">Neue Karte</h2>
+      <button id="btnCloseCardDialog" type="button" class="ghost-btn">Schließen</button>
+    </div>
+    <form id="cardForm">
+      <input type="hidden" name="id">
+      <label>Titel
+        <input name="title" maxlength="120" required placeholder="z. B. Proxmox VE">
+      </label>
+      <label>URL (http:// oder https://)
+        <input name="url" type="url" maxlength="2048" required placeholder="https://192.168.178.10:8006/">
+      </label>
+      <label>Untertitel / Beschreibung
+        <input name="subtitle" maxlength="200" placeholder="Virtualisierung · Hauptserver">
+      </label>
+      <div class="form-row">
+        <label>Gruppe
+          <select name="group_id" id="cardGroupSelect"></select>
+        </label>
+        <label>Symbol
+          <select name="icon">
+            <option value="server">Server</option>
+            <option value="router">Router / Netzwerk</option>
+            <option value="home">Smart Home</option>
+            <option value="shield">Sicherheit / DNS</option>
+            <option value="hard-drive">NAS / Speicher</option>
+            <option value="cpu">KI / Compute</option>
+            <option value="tv">Medien</option>
+            <option value="globe">Web-App</option>
+            <option value="terminal">Terminal / SSH</option>
+            <option value="database">Datenbank</option>
+            <option value="lock">Passwort / Tresor</option>
+          </select>
+        </label>
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" name="is_pinned"> Als Favorit oben anpinnen
+      </label>
+      <label>Notizen
+        <textarea name="notes" maxlength="2000" placeholder="Optionale Hinweise, Benutzername oder Port-Info"></textarea>
+      </label>
+      <div class="dialog-actions">
+        <button type="submit" class="primary">Speichern</button>
+        <button id="btnDeleteCard" type="button" class="danger-btn hidden">Löschen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <nav class="portal-mobile-nav" aria-label="Mobile Navigation">
+    <a href="/" class="is-active">Portal</a>
+    <a href="/scanner">Scanner</a>
+    <a href="/discovery">Discovery</a>
+    <a href="/scanner#admin">Admin</a>
+  </nav>
+
+  <script src="/static/theme.js" defer></script>
+  <script src="/static/portal.js" defer></script>
+</body>
+</html>
