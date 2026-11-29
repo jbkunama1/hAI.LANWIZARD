@@ -50,8 +50,16 @@
       </div>
     </details>
 
-    <section class="filter-bar" aria-label="Suche und Gruppenfilter">
-      <input id="portalSearch" type="search" placeholder="Dienst, IP, Port oder Notiz suchen…" aria-label="Karten durchsuchen">
+    <section class="filter-bar" aria-label="Suche, Ansicht und Gruppenfilter">
+      <div class="search-view-row">
+        <input id="portalSearch" type="search" placeholder="Dienst, IP, Port oder Notiz suchen…" aria-label="Karten durchsuchen">
+        <div id="viewSwitcher" class="view-switcher" role="radiogroup" aria-label="Ansicht wählen">
+          <button type="button" data-mode="cards" class="is-active">Karten</button>
+          <button type="button" data-mode="tiles">Kacheln</button>
+          <button type="button" data-mode="list">Liste</button>
+          <button type="button" data-mode="bento">Bento</button>
+        </div>
+      </div>
       <div id="groupFilters" class="segmented-bar" role="tablist"></div>
     </section>
 

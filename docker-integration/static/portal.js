@@ -16,9 +16,35 @@
   const groupSelect = document.getElementById('cardGroupSelect');
   const deleteBtn = document.getElementById('btnDeleteCard');
 
+  const viewSwitcherEl = document.getElementById('viewSwitcher');
+
   let state = { groups: [], cards: [], suggestions: [], dismissed_count: 0 };
   let activeFilter = 'all';
   let query = '';
+  let viewMode = 'cards';
+  try {
+    const savedMode = localStorage.getItem('lanportal-view-mode');
+    if (['cards', 'tiles', 'list', 'bento'].includes(savedMode)) viewMode = savedMode;
+  } catch (e) {}
+
+  function syncViewButtons() {
+    if (!viewSwitcherEl) return;
+    viewSwitcherEl.querySelectorAll('button[data-mode]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.mode === viewMode);
+    });
+  }
+
+  if (viewSwitcherEl) {
+    viewSwitcherEl.querySelectorAll('button[data-mode]').forEach((btn) => {
+      btn.onclick = () => {
+        viewMode = btn.dataset.mode;
+        try { localStorage.setItem('lanportal-view-mode', viewMode); } catch (e) {}
+        syncViewButtons();
+        renderCards();
+      };
+    });
+    syncViewButtons();
+  }
 
   function showMessage(text) {
     if (!msgEl) return;
@@ -117,7 +143,7 @@
 
   function buildCard(card) {
     const el = document.createElement('article');
-    el.className = 'portal-card';
+    el.className = card.is_pinned ? 'portal-card is-pinned' : 'portal-card';
 
     const link = document.createElement('a');
     link.className = 'portal-card-link';
@@ -208,7 +234,7 @@
       heading.append(h2, cnt);
 
       const grid = document.createElement('div');
-      grid.className = 'cards-grid';
+      grid.className = `cards-grid mode-${viewMode}`;
       cards.forEach((card) => grid.appendChild(buildCard(card)));
       section.append(heading, grid);
       contentEl.appendChild(section);
