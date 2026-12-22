@@ -126,6 +126,23 @@ export interface LanSettings {
   workers: number;
   http: boolean;
   theme: 'ocean' | 'dark' | 'light';
+  arp?: boolean;
+  reverse_dns?: boolean;
+  discovery_ports?: string;
+}
+
+export interface AdminInfo {
+  counts: {
+    services: number;
+    scans: number;
+    discovery_hosts: number;
+    hosts: number;
+    cards: number;
+  };
+  demo: { hosts: number; cards: number; services: number };
+  arp: { readable: boolean; entries: number };
+  interfaces: Array<{ name: string; address: string }>;
+  busy: boolean;
 }
 
 export interface AuthState {

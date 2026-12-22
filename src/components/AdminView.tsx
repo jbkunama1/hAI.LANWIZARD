@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import type { AuthState, DockerBundleFile, LanSettings } from '../types';
+import { AdminMaintenance } from './AdminMaintenance';
 
 interface AdminViewProps {
   settings: LanSettings;
@@ -411,6 +412,14 @@ export function AdminView({
           </section>
         </div>
       </div>
+
+      {/* 4. Netzwerk-Erkennung & Daten bereinigen (Reload nach Löschen über leeren Restore) */}
+      <AdminMaintenance
+        settings={settings}
+        onSaveSettings={onSaveSettings}
+        onReload={() => onRestoreBackup({ groups: [], cards: [] })}
+        onNotify={onNotify}
+      />
     </div>
   );
 }
