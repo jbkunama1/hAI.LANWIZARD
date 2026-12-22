@@ -1,8 +1,12 @@
 import crypto from 'crypto';
 import Database from 'better-sqlite3';
+import dns from 'dns';
 import dotenv from 'dotenv';
 import express, { Request, Response, NextFunction } from 'express';
 import fs from 'fs';
+import http from 'http';
+import https from 'https';
+import net from 'net';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -134,14 +138,6 @@ function utcNow(): string {
   return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-function hoursAgo(h: number): string {
-  return new Date(Date.now() - h * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
-function daysAgo(d: number): string {
-  return new Date(Date.now() - d * 86400 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
 const ALLOWED_ICONS = new Set([
   'globe', 'server', 'router', 'home', 'shield', 'hard-drive',
   'cpu', 'tv', 'database', 'terminal', 'radio', 'wrench',
@@ -187,7 +183,7 @@ function guessIcon(title: string, service: string, port: number): string {
 }
 
 // ============================================================================
-// Seed initial Homelab dataset (idempotent – nur bei leerer DB)
+// Initiale Einstellungen und Gruppen (nur bei leerer DB, keine Demo-Daten)
 // ============================================================================
 function seedIfEmpty(): void {
   const settingsRow = db.prepare('SELECT id FROM settings WHERE id = 1').get();
@@ -195,7 +191,7 @@ function seedIfEmpty(): void {
     db.prepare('INSERT INTO settings(id, data) VALUES(1, ?)').run(
       JSON.stringify({
         targets: '192.168.178.0/24',
-        ports: '22,80,443,3000,5001,5055,8006,8080,8082,8083,8096,8123,8443,9443',
+        ports: '22,53,80,139,443,445,1883,3000,5000,5001,5055,8000,8006,8080,8081,8082,8083,8096,8123,8443,8888,9443',
         timeout: 1.0,
         workers: 64,
         http: true,
@@ -213,115 +209,45 @@ function seedIfEmpty(): void {
     insGroup.run('Medien & Speicher', 'hard-drive', 40);
     insGroup.run('KI & Tools', 'cpu', 50);
   }
-
-  const scanCount = (db.prepare('SELECT COUNT(*) AS cnt FROM scans').get() as { cnt: number }).cnt;
-  if (scanCount === 0) {
-    const s1 = db.prepare(
-      'INSERT INTO scans(started, finished, targets, ports, state, error, found) VALUES(?,?,?,?,?,?,?)'
-    ).run(daysAgo(2), daysAgo(2), '192.168.178.0/24', '22,80,443,8006,8080,8123,9443', 'done', '', 11);
-    const s2 = db.prepare(
-      'INSERT INTO scans(started, finished, targets, ports, state, error, found) VALUES(?,?,?,?,?,?,?)'
-    ).run(hoursAgo(1.5), hoursAgo(1.4), '192.168.178.0/24', '22,80,443,3000,5001,5055,8006,8080,8082,8083,8096,8123,8443,9443', 'done', '', 14);
-
-    const latestScanId = Number(s2.lastInsertRowid);
-    const prevScanId = Number(s1.lastInsertRowid);
-
-    const insHost = db.prepare('INSERT OR IGNORE INTO hosts(ip, name, tags, notes) VALUES(?,?,?,?)');
-    const hostsSeed: [string, string, string, string][] = [
-      ['192.168.178.1', 'FRITZ!Box 7590 AX', 'router,gateway,core', 'Hauptrouter & DHCP-Master im Erdgeschoss'],
-      ['192.168.178.2', 'Pi-hole DNS', 'dns,adblock,core', 'DietPi Raspberry Pi 4 – DNS & PeeDHCP'],
-      ['192.168.178.10', 'Proxmox Hauptserver', 'hypervisor,docker,highfish', 'Mini-PC mit Docker/Portainer & LXC-Containern'],
-      ['192.168.178.20', 'Synology DS920+', 'nas,backup,media', '4x 8TB SHR – Medien, Backups & FileBrowser'],
-      ['192.168.178.30', 'Home Assistant', 'smarthome,zigbee', 'Zigbee2MQTT & Energie-Dashboard'],
-      ['192.168.178.31', 'FHEM Zentrale', 'smarthome,fhem', 'Heizung, Rollläden & Homematic-Bridge'],
-      ['192.168.178.40', 'Vaultwarden & Auth', 'security,passwort', 'hAI.VaultPass & TOTP-Tresor'],
-      ['192.168.178.50', 'Lokaler KI-Node', 'ki,llm,gpu', 'llama.cpp & Open-WebUI im Heimnetz'],
-      ['192.168.178.75', 'Drucker Arbeitszimmer', 'iot,printer', 'Brother MFC Laser-Multifunktionsgerät'],
-    ];
-    for (const h of hostsSeed) insHost.run(...h);
-
-    const insSvc = db.prepare(`
-      INSERT OR IGNORE INTO services(ip, port, service, url, title, http_status, server, html, first_seen, last_seen, scan_id, status_delta)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-    `);
-    const insObs = db.prepare('INSERT OR IGNORE INTO observations(scan_id, ip, port, seen) VALUES(?,?,?,?)');
-
-    const svcSeed: [string, number, string, string, string, number | null, string, string, string, number, string][] = [
-      ['192.168.178.1', 443, 'https', 'https://192.168.178.1/', 'FRITZ!Box 7590 AX', 200, 'AVM-HTTP', daysAgo(30), hoursAgo(1.4), latestScanId, 'stable'],
-      ['192.168.178.2', 80, 'http', 'http://192.168.178.2/admin', 'Pi-hole Admin Console', 200, 'lighttpd', daysAgo(24), hoursAgo(1.4), latestScanId, 'stable'],
-      ['192.168.178.10', 8006, 'https', 'https://192.168.178.10:8006/', 'Proxmox Virtual Environment', 200, 'pve-api-daemon', daysAgo(24), hoursAgo(1.4), latestScanId, 'stable'],
-      ['192.168.178.10', 9443, 'https', 'https://192.168.178.10:9443/', 'Portainer Business / CE', 200, 'Portainer', daysAgo(20), hoursAgo(1.4), latestScanId, 'stable'],
-      ['192.168.178.10', 22, 'ssh', '', '', null, 'OpenSSH 9.6', daysAgo(24), hoursAgo(1.4), latestScanId, 'stable'],
-      ['192.168.178.10', 5055, 'http', 'http://192.168.178.10:5055/', 'hAI.Chrony Status Dashboard', 200, 'gunicorn', hoursAgo(1.4), hoursAgo(1.4), latestScanId, 'new'],
-      ['192.168.178.20', 5001, 'https', 'https://192.168.178.20:5001/', 'Synology DSM 7.2', 200, 'nginx', daysAgo(30), hoursAgo(1.4), latestScanId, 'stable'],
-      ['192.168.178.20', 8096, 'http', 'http://192.168.178.20:8096/', 'Jellyfin Media Server', 200, 'Kestrel', daysAgo(12), hoursAgo(1.4), latestScanId, 'stable'],
-      ['192.168.178.20', 8082, 'http', 'http://192.168.178.20:8082/', 'hAI.FileBrowser', 200, 'Caddy', hoursAgo(1.4), hoursAgo(1.4), latestScanId, 'new'],
-      ['192.168.178.30', 8123, 'http', 'http://192.168.178.30:8123/', 'Home Assistant', 200, 'aiohttp', daysAgo(28), hoursAgo(1.4), latestScanId, 'stable'],
-      ['192.168.178.31', 8083, 'http', 'http://192.168.178.31:8083/', 'FHEM ControlDesk', 200, 'FHEMWEB', daysAgo(14), hoursAgo(1.4), latestScanId, 'changed'],
-      ['192.168.178.40', 8443, 'https', 'https://192.168.178.40:8443/', 'Vaultwarden Tresor', 200, 'Rocket', daysAgo(10), hoursAgo(1.4), latestScanId, 'stable'],
-      ['192.168.178.50', 3000, 'http', 'http://192.168.178.50:3000/', 'hAI.MyLLMChat · Ollama WebUI', 200, 'uvicorn', hoursAgo(1.4), hoursAgo(1.4), latestScanId, 'new'],
-      ['192.168.178.75', 80, 'http', 'http://192.168.178.75/', 'Brother MFC-L2750DW', 200, 'debut/1.20', daysAgo(15), daysAgo(9), prevScanId, 'stale'],
-    ];
-
-    for (const row of svcSeed) {
-      insSvc.run(row[0], row[1], row[2], row[3], row[4], row[5], row[6], '', row[7], row[8], row[9], row[10]);
-      insObs.run(row[9], row[0], row[1], row[8]);
-    }
-
-    // Discovery initial run
-    const dRun = db.prepare(
-      'INSERT INTO discovery_runs(started, finished, range_text, targets, state, error) VALUES(?,?,?,?,?,?)'
-    ).run(hoursAgo(2), hoursAgo(1.9), '192.168.178.0-255', '192.168.178.1-254', 'done', '');
-    const dRunId = Number(dRun.lastInsertRowid);
-    const insDHost = db.prepare(
-      'INSERT OR IGNORE INTO discovery_hosts(ip, first_seen, last_seen, last_checked, last_run, evidence, probe_port, responded) VALUES(?,?,?,?,?,?,?,?)'
-    );
-    const insDCheck = db.prepare(
-      'INSERT OR IGNORE INTO discovery_checks(run_id, ip, responded, checked, evidence, probe_port) VALUES(?,?,?,?,?,?)'
-    );
-    const discSeed: [string, string, number, number][] = [
-      ['192.168.178.1', 'TCP offen', 443, 1],
-      ['192.168.178.2', 'TCP offen', 80, 1],
-      ['192.168.178.10', 'TCP offen', 22, 1],
-      ['192.168.178.20', 'TCP offen', 443, 1],
-      ['192.168.178.30', 'TCP offen', 80, 1],
-      ['192.168.178.31', 'ECONNREFUSED (Host aktiv)', 80, 1],
-      ['192.168.178.40', 'TCP offen', 443, 1],
-      ['192.168.178.50', 'ECONNREFUSED (Host aktiv)', 8080, 1],
-      ['192.168.178.75', 'Keine Antwort', 80, 0],
-    ];
-    for (const [ip, ev, port, resp] of discSeed) {
-      const lastSeen = resp ? hoursAgo(1.9) : daysAgo(9);
-      insDHost.run(ip, daysAgo(14), lastSeen, hoursAgo(1.9), dRunId, ev, port, resp);
-      insDCheck.run(dRunId, ip, resp, hoursAgo(1.9), ev, port);
-    }
-
-    // Curated Portal Cards (ein Teil bereits übernommen, mehrere Funde bleiben als Vorschläge!)
-    const groupsByName = new Map<string, number>();
-    for (const g of db.prepare('SELECT id, name FROM portal_groups').all() as { id: number; name: string }[]) {
-      groupsByName.set(g.name, g.id);
-    }
-    const insCard = db.prepare(`
-      INSERT INTO portal_cards(title, url, subtitle, group_id, icon, source_ip, source_port, is_pinned, sort_order, notes, created_at, updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-    `);
-    const now = utcNow();
-    const cardsSeed: [string, string, string, string, string, string, number | null, number, number, string][] = [
-      ['FRITZ!Box 7590 AX', 'https://192.168.178.1/', 'Router, Mesh-WLAN & WireGuard VPN', 'Netzwerk & Core', 'router', '192.168.178.1', 443, 1, 10, 'Gateway 192.168.178.1'],
-      ['Pi-hole DNS', 'http://192.168.178.2/admin', 'Netzwerkweiter Ad-Blocker & lokales DNS', 'Netzwerk & Core', 'shield', '192.168.178.2', 80, 1, 20, 'Upstream: Unbound lokal'],
-      ['Proxmox VE', 'https://192.168.178.10:8006/', 'Hypervisor für VMs & LXC-Container', 'Server & Container', 'server', '192.168.178.10', 8006, 1, 30, 'Node: pve-main'],
-      ['Portainer', 'https://192.168.178.10:9443/', 'Docker-Stacks & highfishNetwork Verwaltung', 'Server & Container', 'layers', '192.168.178.10', 9443, 1, 40, 'Zentrales Stack-Deployment'],
-      ['Home Assistant', 'http://192.168.178.30:8123/', 'Hausautomation, Energie & Zigbee', 'Smart Home', 'home', '192.168.178.30', 8123, 0, 50, ''],
-      ['Synology DSM', 'https://192.168.178.20:5001/', 'NAS-Speicher, Snapshots & Docker-Backups', 'Medien & Speicher', 'hard-drive', '192.168.178.20', 5001, 0, 60, 'Volume1 8TB SHR'],
-      ['Vaultwarden', 'https://192.168.178.40:8443/', 'Self-hosted Passwort-Manager', 'KI & Tools', 'lock', '192.168.178.40', 8443, 0, 70, 'Backup jeden Sonntag 03:00'],
-    ];
-    for (const c of cardsSeed) {
-      insCard.run(c[0], c[1], c[2], groupsByName.get(c[3]) ?? null, c[4], c[5], c[6], c[7], c[8], c[9], now, now);
-    }
-  }
 }
 
 seedIfEmpty();
+
+// Reste früherer Demo-Daten entfernen (einmalig mit PURGE_DEMO=1 starten).
+// Achtung: löscht auch hosts und portal_cards, also auch selbst gepflegte Einträge.
+if (process.env.PURGE_DEMO === '1') {
+  db.exec(`
+    DELETE FROM observations; DELETE FROM services; DELETE FROM scans;
+    DELETE FROM discovery_checks; DELETE FROM discovery_hosts; DELETE FROM discovery_runs;
+    DELETE FROM hosts; DELETE FROM portal_cards; DELETE FROM portal_dismissed;
+  `);
+  console.log('PURGE_DEMO: Scan-, Host- und Kartendaten gelöscht.');
+}
+// Nach Neustart hängengebliebene Läufe abschließen
+db.prepare("UPDATE scans SET state = 'aborted', finished = ? WHERE state = 'running'").run(utcNow());
+db.prepare("UPDATE discovery_runs SET state = 'aborted', finished = ? WHERE state = 'running'").run(utcNow());
+
+interface ScanCfg {
+  targets: string;
+  ports: string;
+  timeout: number;
+  workers: number;
+  http: boolean;
+  theme: string;
+}
+
+function loadSettings(): ScanCfg {
+  const row = db.prepare('SELECT data FROM settings WHERE id = 1').get() as { data: string } | undefined;
+  const d = row ? JSON.parse(row.data) : {};
+  return {
+    targets: d.targets || '192.168.178.0/24',
+    ports: d.ports || '22,80,443',
+    timeout: Number(d.timeout) || 1,
+    workers: Number(d.workers) || 64,
+    http: d.http !== false,
+    theme: d.theme || 'ocean',
+  };
+}
 
 // ============================================================================
 // Authentication (scrypt + timingSafeEqual + in-memory Bearer tokens)
@@ -394,7 +320,7 @@ function requireAuth(req: Request, res: Response, next: NextFunction): void {
 }
 
 // ============================================================================
-// Live Scan & Discovery Runner (sicher gekapselte Heimnetz-Simulation im Sandbox-Preview)
+// Scan & Discovery (echte TCP-Probes)
 // ============================================================================
 interface ScanJobState {
   running: boolean;
@@ -440,35 +366,6 @@ const discoveryState: DiscoveryJobState = {
   cancelRequested: false,
 };
 
-// Simulierte LAN-Kandidaten (inkl. neu entdeckbarer Dienste beim Scan!)
-const SIMULATED_LAN_CATALOG: Array<{
-  ip: string;
-  port: number;
-  service: string;
-  url: string;
-  title: string;
-  http_status: number | null;
-  server: string;
-  host_name: string;
-}> = [
-  { ip: '192.168.178.1', port: 443, service: 'https', url: 'https://192.168.178.1/', title: 'FRITZ!Box 7590 AX', http_status: 200, server: 'AVM-HTTP', host_name: 'FRITZ!Box 7590 AX' },
-  { ip: '192.168.178.2', port: 80, service: 'http', url: 'http://192.168.178.2/admin', title: 'Pi-hole Admin Console', http_status: 200, server: 'lighttpd', host_name: 'Pi-hole DNS' },
-  { ip: '192.168.178.10', port: 8006, service: 'https', url: 'https://192.168.178.10:8006/', title: 'Proxmox Virtual Environment', http_status: 200, server: 'pve-api-daemon', host_name: 'Proxmox Hauptserver' },
-  { ip: '192.168.178.10', port: 9443, service: 'https', url: 'https://192.168.178.10:9443/', title: 'Portainer Business / CE', http_status: 200, server: 'Portainer', host_name: 'Proxmox Hauptserver' },
-  { ip: '192.168.178.10', port: 5055, service: 'http', url: 'http://192.168.178.10:5055/', title: 'hAI.Chrony Status Dashboard', http_status: 200, server: 'gunicorn', host_name: 'Proxmox Hauptserver' },
-  { ip: '192.168.178.10', port: 4455, service: 'http', url: 'http://192.168.178.10:4455/', title: 'hAI.CalBoard Wandkalender', http_status: 200, server: 'nginx', host_name: 'Proxmox Hauptserver' },
-  { ip: '192.168.178.10', port: 22, service: 'ssh', url: '', title: '', http_status: null, server: 'OpenSSH 9.6', host_name: 'Proxmox Hauptserver' },
-  { ip: '192.168.178.20', port: 5001, service: 'https', url: 'https://192.168.178.20:5001/', title: 'Synology DSM 7.2', http_status: 200, server: 'nginx', host_name: 'Synology DS920+' },
-  { ip: '192.168.178.20', port: 8096, service: 'http', url: 'http://192.168.178.20:8096/', title: 'Jellyfin Media Server', http_status: 200, server: 'Kestrel', host_name: 'Synology DS920+' },
-  { ip: '192.168.178.20', port: 8082, service: 'http', url: 'http://192.168.178.20:8082/', title: 'hAI.FileBrowser', http_status: 200, server: 'Caddy', host_name: 'Synology DS920+' },
-  { ip: '192.168.178.30', port: 8123, service: 'http', url: 'http://192.168.178.30:8123/', title: 'Home Assistant', http_status: 200, server: 'aiohttp', host_name: 'Home Assistant' },
-  { ip: '192.168.178.31', port: 8083, service: 'http', url: 'http://192.168.178.31:8083/', title: 'FHEM ControlDesk', http_status: 200, server: 'FHEMWEB', host_name: 'FHEM Zentrale' },
-  { ip: '192.168.178.40', port: 8443, service: 'https', url: 'https://192.168.178.40:8443/', title: 'Vaultwarden Tresor', http_status: 200, server: 'Rocket', host_name: 'Vaultwarden & Auth' },
-  { ip: '192.168.178.50', port: 3000, service: 'http', url: 'http://192.168.178.50:3000/', title: 'hAI.MyLLMChat · Ollama WebUI', http_status: 200, server: 'uvicorn', host_name: 'Lokaler KI-Node' },
-  { ip: '192.168.178.60', port: 8080, service: 'http', url: 'http://192.168.178.60:8080/', title: 'hAI.FlexPowerInfo Stromtarif', http_status: 200, server: 'gunicorn', host_name: 'Energie-Monitor' },
-  { ip: '192.168.178.62', port: 80, service: 'http', url: 'http://192.168.178.62/', title: 'Shelly Pro 3EM Zählerschrank', http_status: 200, server: 'Mongoose', host_name: 'Shelly Pro 3EM' },
-];
-
 function parsePorts(input: string): number[] {
   const ports = new Set<number>();
   const parts = String(input || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -503,14 +400,356 @@ function validatePrivateTarget(raw: string): string {
   return t;
 }
 
-function matchesTarget(ip: string, targetSpec: string): boolean {
-  const spec = targetSpec.trim();
-  if (spec.endsWith('/24') || spec.endsWith('.0-255') || spec.endsWith('.1-254')) {
-    const prefix = spec.split('.').slice(0, 3).join('.') + '.';
-    return ip.startsWith(prefix);
+function ipToInt(ip: string): number {
+  return ip.split('.').reduce((a, o) => (a << 8) + Number(o), 0) >>> 0;
+}
+
+function intToIp(n: number): string {
+  return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+}
+
+function validIp(ip: string): boolean {
+  const p = ip.split('.');
+  return p.length === 4 && p.every((o) => /^\d{1,3}$/.test(o) && Number(o) <= 255);
+}
+
+function isPrivateIp(ip: string): boolean {
+  return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
+}
+
+const MAX_HOSTS = 4096;
+
+function expandTargets(spec: string): string[] {
+  const out = new Set<string>();
+  for (const tok of spec.split(/[,\s]+/).filter(Boolean)) {
+    let m: RegExpMatchArray | null;
+    if ((m = tok.match(/^(\d+\.\d+\.\d+\.\d+)\/(\d+)$/))) {
+      const bits = Number(m[2]);
+      if (!validIp(m[1]) || bits < 20 || bits > 32) throw new Error(`Ungültiges CIDR (erlaubt /20 bis /32): ${tok}`);
+      const mask = (0xffffffff << (32 - bits)) >>> 0;
+      const base = (ipToInt(m[1]) & mask) >>> 0;
+      const size = 2 ** (32 - bits);
+      for (let i = 0; i < size; i++) {
+        if (bits < 31 && (i === 0 || i === size - 1)) continue;
+        out.add(intToIp(base + i));
+      }
+    } else if ((m = tok.match(/^(\d+\.\d+\.\d+)\.(\d+)-(\d+)$/))) {
+      const a = Math.max(1, Number(m[2]));
+      const b = Math.min(254, Number(m[3]));
+      if (!validIp(`${m[1]}.1`) || a > b) throw new Error(`Ungültiger Bereich: ${tok}`);
+      for (let i = a; i <= b; i++) out.add(`${m[1]}.${i}`);
+    } else if ((m = tok.match(/^(\d+\.\d+\.\d+\.\d+)-(\d+\.\d+\.\d+\.\d+)$/))) {
+      if (!validIp(m[1]) || !validIp(m[2])) throw new Error(`Ungültiger Bereich: ${tok}`);
+      const a = ipToInt(m[1]);
+      const b = ipToInt(m[2]);
+      if (a > b || b - a >= MAX_HOSTS) throw new Error(`Bereich zu groß (max. ${MAX_HOSTS}): ${tok}`);
+      for (let n = a; n <= b; n++) out.add(intToIp(n));
+    } else if (validIp(tok)) {
+      out.add(tok);
+    } else {
+      throw new Error(`Ziel nicht erkannt: ${tok}`);
+    }
+    if (out.size > MAX_HOSTS) throw new Error(`Zu viele Ziele (max. ${MAX_HOSTS}).`);
   }
-  const tokens = spec.split(/[,\s]+/).filter(Boolean);
-  return tokens.includes(ip);
+  const list = [...out];
+  if (list.length === 0) throw new Error('Keine Ziel-IPs.');
+  if (!list.every(isPrivateIp)) throw new Error('Ziel liegt außerhalb privater Netze.');
+  return list;
+}
+
+type ProbeResult = 'open' | 'refused' | 'timeout' | 'unreach';
+
+function probePort(ip: string, port: number, timeoutMs: number): Promise<ProbeResult> {
+  return new Promise((resolve) => {
+    const s = new net.Socket();
+    let done = false;
+    const fin = (r: ProbeResult) => {
+      if (done) return;
+      done = true;
+      s.destroy();
+      resolve(r);
+    };
+    s.setTimeout(timeoutMs);
+    s.once('connect', () => fin('open'));
+    s.once('timeout', () => fin('timeout'));
+    s.once('error', (e: NodeJS.ErrnoException) =>
+      fin(
+        e.code === 'ECONNREFUSED'
+          ? 'refused'
+          : e.code === 'EHOSTUNREACH' || e.code === 'ENETUNREACH'
+            ? 'unreach'
+            : 'timeout'
+      )
+    );
+    s.connect(port, ip);
+  });
+}
+
+async function runPool<T>(items: T[], workers: number, fn: (x: T) => Promise<void>, stop: () => boolean): Promise<void> {
+  let idx = 0;
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(workers, items.length)) }, async () => {
+      while (!stop()) {
+        const i = idx++;
+        if (i >= items.length) break;
+        try {
+          await fn(items[i]);
+        } catch {
+          /* einzelner Fehler stoppt den Lauf nicht */
+        }
+      }
+    })
+  );
+}
+
+const TLS_PORTS = new Set([443, 5001, 8006, 8443, 9443, 7443]);
+const PORT_NAMES: Record<number, string> = {
+  22: 'ssh', 53: 'dns', 139: 'netbios', 445: 'smb', 1883: 'mqtt', 3306: 'mysql', 5432: 'postgres', 6379: 'redis',
+};
+
+interface HttpInfo {
+  status: number | null;
+  title: string;
+  server: string;
+}
+
+function httpProbe(ip: string, port: number, tls: boolean, timeoutMs: number): Promise<HttpInfo | null> {
+  return new Promise((resolve) => {
+    let done = false;
+    const lib: typeof http = (tls ? https : http) as unknown as typeof http;
+    const opts: any = {
+      host: ip,
+      port,
+      path: '/',
+      method: 'GET',
+      timeout: timeoutMs,
+      rejectUnauthorized: false,
+      headers: { 'User-Agent': 'hAI.LANWIZARD', Accept: 'text/html,*/*' },
+    };
+    const req = lib.request(opts, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      const finish = () => {
+        if (done) return;
+        done = true;
+        const t = body.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        resolve({
+          status: res.statusCode ?? null,
+          title: t ? t[1].replace(/\s+/g, ' ').trim().slice(0, 200) : '',
+          server: String(res.headers['server'] || '').slice(0, 120),
+        });
+      };
+      res.on('data', (c) => {
+        body += c;
+        if (body.length > 65536) {
+          finish();
+          req.destroy();
+        }
+      });
+      res.on('end', finish);
+      res.on('close', finish);
+    });
+    req.on('timeout', () => {
+      if (!done) {
+        done = true;
+        resolve(null);
+      }
+      req.destroy();
+    });
+    req.on('error', () => {
+      if (!done) {
+        done = true;
+        resolve(null);
+      }
+    });
+    req.end();
+  });
+}
+
+async function identifyService(ip: string, port: number, useHttp: boolean, timeoutMs: number) {
+  const base = { service: PORT_NAMES[port] || 'tcp', url: '', title: '', http_status: null as number | null, server: '' };
+  if (!useHttp || PORT_NAMES[port]) return base;
+  const order = TLS_PORTS.has(port) ? [true, false] : [false, true];
+  for (const tls of order) {
+    const info = await httpProbe(ip, port, tls, Math.max(timeoutMs, 2000));
+    if (info) {
+      const scheme = tls ? 'https' : 'http';
+      return {
+        service: scheme,
+        url: `${scheme}://${ip}${port === (tls ? 443 : 80) ? '' : ':' + port}/`,
+        title: info.title,
+        http_status: info.status,
+        server: info.server,
+      };
+    }
+  }
+  return base;
+}
+
+function reverseName(ip: string): Promise<string> {
+  return Promise.race([
+    dns.promises.reverse(ip).then((n) => n[0] || '').catch(() => ''),
+    new Promise<string>((r) => setTimeout(() => r(''), 1500)),
+  ]);
+}
+
+function readArp(): Map<string, string> {
+  const m = new Map<string, string>();
+  try {
+    const lines = fs.readFileSync('/proc/net/arp', 'utf8').split('\n').slice(1);
+    for (const l of lines) {
+      const c = l.trim().split(/\s+/);
+      if (c.length >= 4 && c[2] === '0x2' && c[3] !== '00:00:00:00:00:00') m.set(c[0], c[3]);
+    }
+  } catch {
+    /* nicht Linux oder kein Zugriff */
+  }
+  return m;
+}
+
+async function runScan(scanId: number, hosts: string[], ports: number[], cfg: ScanCfg): Promise<void> {
+  const timeoutMs = Math.round(cfg.timeout * 1000);
+  const jobs = hosts.flatMap((ip) => ports.map((port) => ({ ip, port })));
+  const hostSet = new Set(hosts);
+  const portSet = new Set(ports);
+
+  const existing = new Map<string, string>(
+    (db.prepare('SELECT ip, port, title FROM services').all() as Array<{ ip: string; port: number; title: string }>)
+      .map((r) => [`${r.ip}:${r.port}`, r.title] as [string, string])
+  );
+  const seen = new Set<string>();
+  const insHost = db.prepare('INSERT OR IGNORE INTO hosts(ip, name, tags, notes) VALUES(?,?,?,?)');
+  const upsert = db.prepare(`
+    INSERT INTO services(ip, port, service, url, title, http_status, server, html, first_seen, last_seen, scan_id, status_delta)
+    VALUES(?,?,?,?,?,?,?,'',?,?,?,?)
+    ON CONFLICT(ip, port) DO UPDATE SET
+      service = excluded.service, url = excluded.url, title = excluded.title,
+      http_status = excluded.http_status, server = excluded.server,
+      last_seen = excluded.last_seen, scan_id = excluded.scan_id, status_delta = excluded.status_delta
+  `);
+  const insObs = db.prepare('INSERT OR REPLACE INTO observations(scan_id, ip, port, seen) VALUES(?,?,?,?)');
+  const named = new Set<string>();
+
+  try {
+    await runPool(
+      jobs,
+      cfg.workers,
+      async ({ ip, port }) => {
+        const r = await probePort(ip, port, timeoutMs);
+        scanState.done += 1;
+        if (r !== 'open') return;
+        const info = await identifyService(ip, port, cfg.http, timeoutMs);
+        const key = `${ip}:${port}`;
+        const now = utcNow();
+        const prevTitle = existing.get(key);
+        const delta = prevTitle === undefined ? 'new' : prevTitle !== info.title ? 'changed' : 'stable';
+        insHost.run(ip, '', 'gescannt', '');
+        upsert.run(ip, port, info.service, info.url, info.title, info.http_status, info.server, now, now, scanId, delta);
+        insObs.run(scanId, ip, port, now);
+        seen.add(key);
+        scanState.found += 1;
+        if (!named.has(ip)) {
+          named.add(ip);
+          const n = await reverseName(ip);
+          if (n) db.prepare("UPDATE hosts SET name = ? WHERE ip = ? AND name = ''").run(n, ip);
+        }
+      },
+      () => scanState.cancelRequested
+    );
+
+    if (!scanState.cancelRequested) {
+      const stale = db.prepare("UPDATE services SET status_delta = 'stale' WHERE ip = ? AND port = ?");
+      for (const key of existing.keys()) {
+        const [ip, p] = key.split(':');
+        if (hostSet.has(ip) && portSet.has(Number(p)) && !seen.has(key)) stale.run(ip, Number(p));
+      }
+    }
+    db.prepare('UPDATE scans SET finished = ?, state = ?, found = ? WHERE id = ?').run(
+      utcNow(),
+      scanState.cancelRequested ? 'aborted' : 'done',
+      scanState.found,
+      scanId
+    );
+  } catch (err) {
+    scanState.error = (err as Error).message;
+    db.prepare('UPDATE scans SET finished = ?, state = ?, error = ?, found = ? WHERE id = ?').run(
+      utcNow(),
+      'error',
+      scanState.error,
+      scanState.found,
+      scanId
+    );
+  } finally {
+    scanState.running = false;
+  }
+}
+
+const DISCOVERY_PORTS = [443, 80, 22, 445, 8080, 8443, 53, 8006, 8123, 139, 3000, 5000, 62078, 7547, 1883];
+
+async function runDiscovery(runId: number, hosts: string[], cfg: ScanCfg): Promise<void> {
+  const timeoutMs = Math.round(cfg.timeout * 1000);
+  const results = new Map<string, { responded: boolean; evidence: string; port: number | null }>();
+  try {
+    await runPool(
+      hosts,
+      Math.min(cfg.workers, 32),
+      async (ip) => {
+        const probes = await Promise.all(
+          DISCOVERY_PORTS.map(async (p) => ({ p, r: await probePort(ip, p, timeoutMs) }))
+        );
+        const open = probes.find((x) => x.r === 'open');
+        const refused = probes.find((x) => x.r === 'refused');
+        if (open) results.set(ip, { responded: true, evidence: 'TCP offen', port: open.p });
+        else if (refused) results.set(ip, { responded: true, evidence: 'ECONNREFUSED (Host aktiv)', port: refused.p });
+        else results.set(ip, { responded: false, evidence: 'Keine Antwort', port: null });
+        discoveryState.done += 1;
+      },
+      () => discoveryState.cancelRequested
+    );
+
+    // ARP-Nachprüfung: nur aussagekräftig, wenn der Container im selben L2-Netz hängt (network_mode: host/macvlan)
+    const arp = readArp();
+    const now = utcNow();
+    const upsert = db.prepare(`
+      INSERT INTO discovery_hosts(ip, first_seen, last_seen, last_checked, last_run, evidence, probe_port, responded)
+      VALUES(?,?,?,?,?,?,?,1)
+      ON CONFLICT(ip) DO UPDATE SET last_seen = excluded.last_seen, last_checked = excluded.last_checked,
+        last_run = excluded.last_run, evidence = excluded.evidence, probe_port = excluded.probe_port, responded = 1
+    `);
+    const markDown = db.prepare(
+      'UPDATE discovery_hosts SET responded = 0, last_checked = ?, last_run = ?, evidence = ? WHERE ip = ?'
+    );
+    const insCheck = db.prepare(
+      'INSERT OR REPLACE INTO discovery_checks(run_id, ip, responded, checked, evidence, probe_port) VALUES(?,?,?,?,?,?)'
+    );
+    for (const [ip, r] of results) {
+      if (!r.responded && arp.has(ip)) {
+        r.responded = true;
+        r.evidence = `ARP (${arp.get(ip)})`;
+      }
+      if (r.responded) {
+        upsert.run(ip, now, now, now, runId, r.evidence, r.port);
+        discoveryState.responded += 1;
+      } else {
+        markDown.run(now, runId, r.evidence, ip);
+      }
+      insCheck.run(runId, ip, r.responded ? 1 : 0, now, r.evidence, r.port);
+    }
+    db.prepare('UPDATE discovery_runs SET finished = ?, state = ? WHERE id = ?').run(
+      utcNow(),
+      discoveryState.cancelRequested ? 'aborted' : 'done',
+      runId
+    );
+  } catch (err) {
+    db.prepare('UPDATE discovery_runs SET finished = ?, state = ?, error = ? WHERE id = ?').run(
+      utcNow(),
+      'error',
+      (err as Error).message,
+      runId
+    );
+  } finally {
+    discoveryState.running = false;
+  }
 }
 
 // ============================================================================
@@ -966,115 +1205,27 @@ app.post('/api/scan', requireAuth, (req, res) => {
     return;
   }
   try {
-    const targets = validatePrivateTarget(req.body?.targets);
-    const ports = parsePorts(req.body?.ports);
-    const started = utcNow();
-    const info = db.prepare(
-      'INSERT INTO scans(started, targets, ports, state, error, found) VALUES(?,?,?,?,?,0)'
-    ).run(started, targets, String(req.body?.ports || ''), 'running', '');
+    const cfg = loadSettings();
+    const targets = validatePrivateTarget(req.body?.targets || cfg.targets);
+    const portsText = String(req.body?.ports || cfg.ports);
+    const ports = parsePorts(portsText);
+    const hosts = expandTargets(targets);
+    const info = db.prepare('INSERT INTO scans(started, targets, ports, state, error, found) VALUES(?,?,?,?,?,0)')
+      .run(utcNow(), targets, portsText, 'running', '');
     const scanId = Number(info.lastInsertRowid);
-
-    const matchingCatalog = SIMULATED_LAN_CATALOG.filter(
-      (item) => matchesTarget(item.ip, targets) && ports.includes(item.port)
-    );
-
-    // Falls eine spezifische neue private IP gescannt wird, füge einen realistischen neuen Fund hinzu
-    const explicitSingleIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(targets) ? targets : null;
-    if (explicitSingleIp && matchingCatalog.length === 0) {
-      const p = ports.includes(8080) ? 8080 : ports.includes(443) ? 443 : ports.includes(80) ? 80 : ports[0];
-      const scheme = p === 443 || p === 8443 || p === 9443 ? 'https' : 'http';
-      matchingCatalog.push({
-        ip: explicitSingleIp,
-        port: p,
-        service: scheme,
-        url: `${scheme}://${explicitSingleIp}:${p}/`,
-        title: `LAN-Dienst ${explicitSingleIp}`,
-        http_status: 200,
-        server: 'nginx',
-        host_name: `Host ${explicitSingleIp.split('.').pop()}`,
-      });
-    }
-
-    const totalSteps = Math.max(matchingCatalog.length, Math.min(ports.length * 2, 24));
-    scanState.running = true;
-    scanState.scan_id = scanId;
-    scanState.done = 0;
-    scanState.total = totalSteps;
-    scanState.found = 0;
-    scanState.error = '';
-    scanState.targets = targets;
-    scanState.ports = String(req.body?.ports || '');
-    scanState.cancelRequested = false;
-
-    const existingKeys = new Set(
-      (db.prepare('SELECT ip, port FROM services').all() as Array<{ ip: string; port: number }>).map(
-        (r) => `${r.ip}:${r.port}`
-      )
-    );
-
-    let step = 0;
-    const timer = setInterval(() => {
-      if (scanState.cancelRequested || step >= totalSteps) {
-        clearInterval(timer);
-        const finalState = scanState.cancelRequested ? 'aborted' : 'done';
-        db.prepare('UPDATE scans SET finished = ?, state = ?, found = ? WHERE id = ?').run(
-          utcNow(),
-          finalState,
-          scanState.found,
-          scanId
-        );
-        scanState.running = false;
-        return;
-      }
-
-      if (step < matchingCatalog.length) {
-        const item = matchingCatalog[step];
-        const now = utcNow();
-        const isNew = !existingKeys.has(`${item.ip}:${item.port}`);
-        db.prepare('INSERT OR IGNORE INTO hosts(ip, name, tags, notes) VALUES(?,?,?,?)').run(
-          item.ip,
-          item.host_name,
-          'gescannt',
-          ''
-        );
-        db.prepare(`
-          INSERT INTO services(ip, port, service, url, title, http_status, server, html, first_seen, last_seen, scan_id, status_delta)
-          VALUES(?,?,?,?,?,?,?,'',?,?,?,?)
-          ON CONFLICT(ip, port) DO UPDATE SET
-            service = excluded.service,
-            url = excluded.url,
-            title = excluded.title,
-            http_status = excluded.http_status,
-            server = excluded.server,
-            last_seen = excluded.last_seen,
-            scan_id = excluded.scan_id,
-            status_delta = CASE WHEN services.status_delta = 'stale' THEN 'changed' ELSE services.status_delta END
-        `).run(
-          item.ip,
-          item.port,
-          item.service,
-          item.url,
-          item.title,
-          item.http_status,
-          item.server,
-          now,
-          now,
-          scanId,
-          isNew ? 'new' : 'stable'
-        );
-        db.prepare('INSERT OR REPLACE INTO observations(scan_id, ip, port, seen) VALUES(?,?,?,?)').run(
-          scanId,
-          item.ip,
-          item.port,
-          now
-        );
-        scanState.found += 1;
-      }
-      step += 1;
-      scanState.done = step;
-    }, 140);
-
-    res.json({ ok: true, scan_id: scanId });
+    Object.assign(scanState, {
+      running: true,
+      scan_id: scanId,
+      done: 0,
+      total: hosts.length * ports.length,
+      found: 0,
+      error: '',
+      targets,
+      ports: portsText,
+      cancelRequested: false,
+    });
+    void runScan(scanId, hosts, ports, cfg);
+    res.json({ ok: true, scan_id: scanId, hosts: hosts.length, ports: ports.length });
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
   }
@@ -1161,8 +1312,8 @@ app.get('/api/discovery/hosts', requireAuth, (_req, res) => {
            (SELECT COUNT(*) FROM services s WHERE s.ip = dh.ip) AS open_ports
     FROM discovery_hosts dh
     LEFT JOIN hosts h ON h.ip = dh.ip
-    ORDER BY CAST(substr(dh.ip, instr(dh.ip, '178.') + 4) AS INTEGER) ASC, dh.ip ASC
-  `).all();
+  `).all() as Array<{ ip: string }>;
+  rows.sort((a, b) => ipToInt(a.ip) - ipToInt(b.ip));
   res.json(rows);
 });
 
@@ -1172,71 +1323,23 @@ app.post('/api/discovery', requireAuth, (req, res) => {
     return;
   }
   try {
-    const rangeText = validatePrivateTarget(req.body?.range_text || '192.168.178.0-255');
-    const info = db.prepare(
-      'INSERT INTO discovery_runs(started, range_text, targets, state, error) VALUES(?,?,?,?,?)'
-    ).run(utcNow(), rangeText, '192.168.178.1-254', 'running', '');
+    const cfg = loadSettings();
+    const rangeText = validatePrivateTarget(req.body?.range_text || cfg.targets);
+    const hosts = expandTargets(rangeText);
+    const info = db.prepare('INSERT INTO discovery_runs(started, range_text, targets, state, error) VALUES(?,?,?,?,?)')
+      .run(utcNow(), rangeText, `${hosts.length} Hosts`, 'running', '');
     const runId = Number(info.lastInsertRowid);
-
-    const activeIps = [
-      { ip: '192.168.178.1', port: 443, evidence: 'TCP offen', responded: 1 },
-      { ip: '192.168.178.2', port: 80, evidence: 'TCP offen', responded: 1 },
-      { ip: '192.168.178.10', port: 22, evidence: 'TCP offen', responded: 1 },
-      { ip: '192.168.178.20', port: 443, evidence: 'TCP offen', responded: 1 },
-      { ip: '192.168.178.30', port: 80, evidence: 'TCP offen', responded: 1 },
-      { ip: '192.168.178.31', port: 80, evidence: 'ECONNREFUSED (Host aktiv)', responded: 1 },
-      { ip: '192.168.178.40', port: 443, evidence: 'TCP offen', responded: 1 },
-      { ip: '192.168.178.50', port: 8080, evidence: 'ECONNREFUSED (Host aktiv)', responded: 1 },
-      { ip: '192.168.178.60', port: 8080, evidence: 'TCP offen', responded: 1 },
-      { ip: '192.168.178.62', port: 80, evidence: 'TCP offen', responded: 1 },
-      { ip: '192.168.178.75', port: 80, evidence: 'Keine Antwort', responded: 0 },
-    ];
-
-    discoveryState.running = true;
-    discoveryState.run_id = runId;
-    discoveryState.done = 0;
-    discoveryState.total = 254;
-    discoveryState.responded = 0;
-    discoveryState.range_text = rangeText;
-    discoveryState.cancelRequested = false;
-
-    let step = 0;
-    const timer = setInterval(() => {
-      if (discoveryState.cancelRequested || step >= 16) {
-        clearInterval(timer);
-        db.prepare('UPDATE discovery_runs SET finished = ?, state = ? WHERE id = ?').run(
-          utcNow(),
-          discoveryState.cancelRequested ? 'aborted' : 'done',
-          runId
-        );
-        discoveryState.running = false;
-        discoveryState.done = discoveryState.cancelRequested ? discoveryState.done : 254;
-        return;
-      }
-      if (step < activeIps.length) {
-        const h = activeIps[step];
-        const now = utcNow();
-        db.prepare(`
-          INSERT INTO discovery_hosts(ip, first_seen, last_seen, last_checked, last_run, evidence, probe_port, responded)
-          VALUES(?,?,?,?,?,?,?,?)
-          ON CONFLICT(ip) DO UPDATE SET
-            last_seen = CASE WHEN excluded.responded = 1 THEN excluded.last_seen ELSE discovery_hosts.last_seen END,
-            last_checked = excluded.last_checked,
-            last_run = excluded.last_run,
-            evidence = excluded.evidence,
-            probe_port = excluded.probe_port,
-            responded = excluded.responded
-        `).run(h.ip, now, h.responded ? now : daysAgo(9), now, runId, h.evidence, h.port, h.responded);
-        db.prepare('INSERT OR REPLACE INTO discovery_checks(run_id, ip, responded, checked, evidence, probe_port) VALUES(?,?,?,?,?,?)').run(
-          runId, h.ip, h.responded, now, h.evidence, h.port
-        );
-        if (h.responded) discoveryState.responded += 1;
-      }
-      step += 1;
-      discoveryState.done = Math.min(254, step * 16);
-    }, 120);
-
-    res.json({ ok: true, run_id: runId });
+    Object.assign(discoveryState, {
+      running: true,
+      run_id: runId,
+      done: 0,
+      total: hosts.length,
+      responded: 0,
+      range_text: rangeText,
+      cancelRequested: false,
+    });
+    void runDiscovery(runId, hosts, cfg);
+    res.json({ ok: true, run_id: runId, hosts: hosts.length });
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
   }
