@@ -7,6 +7,7 @@ import fs from 'fs';
 import http from 'http';
 import https from 'https';
 import net from 'net';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -213,19 +214,11 @@ function seedIfEmpty(): void {
 
 seedIfEmpty();
 
-// Reste früherer Demo-Daten entfernen (einmalig mit PURGE_DEMO=1 starten).
-// Achtung: löscht auch hosts und portal_cards, also auch selbst gepflegte Einträge.
-if (process.env.PURGE_DEMO === '1') {
-  db.exec(`
-    DELETE FROM observations; DELETE FROM services; DELETE FROM scans;
-    DELETE FROM discovery_checks; DELETE FROM discovery_hosts; DELETE FROM discovery_runs;
-    DELETE FROM hosts; DELETE FROM portal_cards; DELETE FROM portal_dismissed;
-  `);
-  console.log('PURGE_DEMO: Scan-, Host- und Kartendaten gelöscht.');
-}
 // Nach Neustart hängengebliebene Läufe abschließen
 db.prepare("UPDATE scans SET state = 'aborted', finished = ? WHERE state = 'running'").run(utcNow());
 db.prepare("UPDATE discovery_runs SET state = 'aborted', finished = ? WHERE state = 'running'").run(utcNow());
+
+const DEFAULT_DISCOVERY_PORTS = '22,53,80,139,443,445,1883,3000,5000,8006,8080,8123,8443,62078,7547';
 
 interface ScanCfg {
   targets: string;
@@ -234,6 +227,9 @@ interface ScanCfg {
   workers: number;
   http: boolean;
   theme: string;
+  arp: boolean;
+  reverse_dns: boolean;
+  discovery_ports: string;
 }
 
 function loadSettings(): ScanCfg {
@@ -246,7 +242,91 @@ function loadSettings(): ScanCfg {
     workers: Number(d.workers) || 64,
     http: d.http !== false,
     theme: d.theme || 'ocean',
+    arp: d.arp !== false,
+    reverse_dns: d.reverse_dns !== false,
+    discovery_ports: d.discovery_ports || DEFAULT_DISCOVERY_PORTS,
   };
+}
+
+// ============================================================================
+// Demo-Daten (alte Seeds und Simulation) – gezielt per Admin-Menü löschbar
+// ============================================================================
+type Row = Array<string | number>;
+
+const DEMO_HOSTS: Row[] = [
+  ['192.168.178.1', 'FRITZ!Box 7590 AX'],
+  ['192.168.178.2', 'Pi-hole DNS'],
+  ['192.168.178.10', 'Proxmox Hauptserver'],
+  ['192.168.178.20', 'Synology DS920+'],
+  ['192.168.178.30', 'Home Assistant'],
+  ['192.168.178.31', 'FHEM Zentrale'],
+  ['192.168.178.40', 'Vaultwarden & Auth'],
+  ['192.168.178.50', 'Lokaler KI-Node'],
+  ['192.168.178.60', 'Energie-Monitor'],
+  ['192.168.178.62', 'Shelly Pro 3EM'],
+  ['192.168.178.75', 'Drucker Arbeitszimmer'],
+];
+
+const DEMO_CARDS: Row[] = [
+  ['FRITZ!Box 7590 AX', 'https://192.168.178.1/'],
+  ['Pi-hole DNS', 'http://192.168.178.2/admin'],
+  ['Proxmox VE', 'https://192.168.178.10:8006/'],
+  ['Portainer', 'https://192.168.178.10:9443/'],
+  ['Home Assistant', 'http://192.168.178.30:8123/'],
+  ['Synology DSM', 'https://192.168.178.20:5001/'],
+  ['Vaultwarden', 'https://192.168.178.40:8443/'],
+];
+
+const DEMO_SERVICES: Row[] = [
+  ['192.168.178.1', 443, 'FRITZ!Box 7590 AX', 'AVM-HTTP'],
+  ['192.168.178.2', 80, 'Pi-hole Admin Console', 'lighttpd'],
+  ['192.168.178.10', 8006, 'Proxmox Virtual Environment', 'pve-api-daemon'],
+  ['192.168.178.10', 9443, 'Portainer Business / CE', 'Portainer'],
+  ['192.168.178.10', 5055, 'hAI.Chrony Status Dashboard', 'gunicorn'],
+  ['192.168.178.10', 4455, 'hAI.CalBoard Wandkalender', 'nginx'],
+  ['192.168.178.10', 22, '', 'OpenSSH 9.6'],
+  ['192.168.178.20', 5001, 'Synology DSM 7.2', 'nginx'],
+  ['192.168.178.20', 8096, 'Jellyfin Media Server', 'Kestrel'],
+  ['192.168.178.20', 8082, 'hAI.FileBrowser', 'Caddy'],
+  ['192.168.178.30', 8123, 'Home Assistant', 'aiohttp'],
+  ['192.168.178.31', 8083, 'FHEM ControlDesk', 'FHEMWEB'],
+  ['192.168.178.40', 8443, 'Vaultwarden Tresor', 'Rocket'],
+  ['192.168.178.50', 3000, 'hAI.MyLLMChat · Ollama WebUI', 'uvicorn'],
+  ['192.168.178.60', 8080, 'hAI.FlexPowerInfo Stromtarif', 'gunicorn'],
+  ['192.168.178.62', 80, 'Shelly Pro 3EM Zählerschrank', 'Mongoose'],
+  ['192.168.178.75', 80, 'Brother MFC-L2750DW', 'debut/1.20'],
+];
+
+const SQL_HOST = 'FROM hosts WHERE ip = ? AND name = ?';
+const SQL_CARD = 'FROM portal_cards WHERE title = ? AND url = ?';
+const SQL_SVC = 'FROM services WHERE ip = ? AND port = ? AND title = ? AND server = ?';
+
+function countRows(sql: string, rows: Row[]): number {
+  const st = db.prepare(sql);
+  return rows.reduce((a, r) => a + (st.get(...r) as { c: number }).c, 0);
+}
+
+function runRows(sql: string, rows: Row[]): number {
+  const st = db.prepare(sql);
+  return rows.reduce((a, r) => a + st.run(...r).changes, 0);
+}
+
+function countDemo(): { hosts: number; cards: number; services: number } {
+  return {
+    hosts: countRows(`SELECT COUNT(*) AS c ${SQL_HOST}`, DEMO_HOSTS),
+    cards: countRows(`SELECT COUNT(*) AS c ${SQL_CARD}`, DEMO_CARDS),
+    services: countRows(`SELECT COUNT(*) AS c ${SQL_SVC}`, DEMO_SERVICES),
+  };
+}
+
+function purgeDemo(): number {
+  let n = runRows(`DELETE ${SQL_HOST}`, DEMO_HOSTS);
+  n += runRows(`DELETE ${SQL_CARD}`, DEMO_CARDS);
+  n += runRows(`DELETE ${SQL_SVC}`, DEMO_SERVICES);
+  db.prepare(
+    'DELETE FROM observations WHERE NOT EXISTS (SELECT 1 FROM services s WHERE s.ip = observations.ip AND s.port = observations.port)'
+  ).run();
+  return n;
 }
 
 // ============================================================================
@@ -648,7 +728,7 @@ async function runScan(scanId: number, hosts: string[], ports: number[], cfg: Sc
         insObs.run(scanId, ip, port, now);
         seen.add(key);
         scanState.found += 1;
-        if (!named.has(ip)) {
+        if (cfg.reverse_dns && !named.has(ip)) {
           named.add(ip);
           const n = await reverseName(ip);
           if (n) db.prepare("UPDATE hosts SET name = ? WHERE ip = ? AND name = ''").run(n, ip);
@@ -684,10 +764,14 @@ async function runScan(scanId: number, hosts: string[], ports: number[], cfg: Sc
   }
 }
 
-const DISCOVERY_PORTS = [443, 80, 22, 445, 8080, 8443, 53, 8006, 8123, 139, 3000, 5000, 62078, 7547, 1883];
-
 async function runDiscovery(runId: number, hosts: string[], cfg: ScanCfg): Promise<void> {
   const timeoutMs = Math.round(cfg.timeout * 1000);
+  let probePorts: number[];
+  try {
+    probePorts = parsePorts(cfg.discovery_ports);
+  } catch {
+    probePorts = parsePorts(DEFAULT_DISCOVERY_PORTS);
+  }
   const results = new Map<string, { responded: boolean; evidence: string; port: number | null }>();
   try {
     await runPool(
@@ -695,7 +779,7 @@ async function runDiscovery(runId: number, hosts: string[], cfg: ScanCfg): Promi
       Math.min(cfg.workers, 32),
       async (ip) => {
         const probes = await Promise.all(
-          DISCOVERY_PORTS.map(async (p) => ({ p, r: await probePort(ip, p, timeoutMs) }))
+          probePorts.map(async (p) => ({ p, r: await probePort(ip, p, timeoutMs) }))
         );
         const open = probes.find((x) => x.r === 'open');
         const refused = probes.find((x) => x.r === 'refused');
@@ -708,7 +792,7 @@ async function runDiscovery(runId: number, hosts: string[], cfg: ScanCfg): Promi
     );
 
     // ARP-Nachprüfung: nur aussagekräftig, wenn der Container im selben L2-Netz hängt (network_mode: host/macvlan)
-    const arp = readArp();
+    const arp = cfg.arp ? readArp() : new Map<string, string>();
     const now = utcNow();
     const upsert = db.prepare(`
       INSERT INTO discovery_hosts(ip, first_seen, last_seen, last_checked, last_run, evidence, probe_port, responded)
@@ -1253,13 +1337,13 @@ app.post('/api/host', requireAuth, (req, res) => {
 });
 
 app.get('/api/settings', requireAuth, (_req, res) => {
-  const row = db.prepare('SELECT data FROM settings WHERE id = 1').get() as { data: string };
-  res.json(JSON.parse(row.data));
+  res.json(loadSettings());
 });
 
 app.post('/api/settings', requireAuth, (req, res) => {
   try {
     const d = req.body || {};
+    const prev = loadSettings();
     const targets = validatePrivateTarget(d.targets);
     parsePorts(d.ports);
     const timeout = Number(d.timeout);
@@ -1269,6 +1353,11 @@ app.post('/api/settings', requireAuth, (req, res) => {
     if (!Number.isInteger(workers) || workers < 1 || workers > 256) throw new Error('Parallelität muss zwischen 1 und 256 liegen.');
     if (!['ocean', 'dark', 'light'].includes(theme)) throw new Error('Ungültiges Standard-Theme.');
 
+    const arp = d.arp === undefined ? prev.arp : Boolean(d.arp);
+    const reverseDns = d.reverse_dns === undefined ? prev.reverse_dns : Boolean(d.reverse_dns);
+    const discoveryPorts = String(d.discovery_ports === undefined ? prev.discovery_ports : d.discovery_ports).slice(0, 2048);
+    parsePorts(discoveryPorts);
+
     const nextCfg = {
       targets,
       ports: String(d.ports).slice(0, 2048),
@@ -1276,6 +1365,9 @@ app.post('/api/settings', requireAuth, (req, res) => {
       workers,
       http: Boolean(d.http),
       theme,
+      arp,
+      reverse_dns: reverseDns,
+      discovery_ports: discoveryPorts,
     };
     db.prepare('UPDATE settings SET data = ? WHERE id = 1').run(JSON.stringify(nextCfg));
     res.json({ ok: true, config: nextCfg });
@@ -1348,6 +1440,76 @@ app.post('/api/discovery', requireAuth, (req, res) => {
 app.post('/api/discovery/stop', requireAuth, (_req, res) => {
   discoveryState.cancelRequested = true;
   res.json({ ok: true });
+});
+
+// ---- Admin: Diagnose & Daten bereinigen ----
+const PURGE_SCOPES = ['demo', 'services', 'discovery', 'hosts', 'cards'];
+
+app.get('/api/admin/info', requireAuth, (_req, res) => {
+  const count = (table: string): number =>
+    (db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number }).c;
+  const interfaces = Object.entries(os.networkInterfaces()).flatMap(([name, list]) =>
+    (list || [])
+      .filter((i) => (String(i.family) === 'IPv4' || String(i.family) === '4') && !i.internal)
+      .map((i) => ({ name, address: i.address }))
+  );
+  res.json({
+    counts: {
+      services: count('services'),
+      scans: count('scans'),
+      discovery_hosts: count('discovery_hosts'),
+      hosts: count('hosts'),
+      cards: count('portal_cards'),
+    },
+    demo: countDemo(),
+    arp: { readable: fs.existsSync('/proc/net/arp'), entries: readArp().size },
+    interfaces,
+    busy: scanState.running || discoveryState.running,
+  });
+});
+
+app.post('/api/admin/purge', requireAuth, (req, res) => {
+  if (scanState.running || discoveryState.running) {
+    res.status(409).json({ error: 'Ein Scan oder Discovery-Lauf ist aktiv.' });
+    return;
+  }
+  const scopes: string[] = Array.isArray(req.body?.scopes) ? req.body.scopes.map(String) : [];
+  if (req.body?.confirm !== true) {
+    res.status(400).json({ error: 'Bestätigung fehlt.' });
+    return;
+  }
+  if (scopes.length === 0 || !scopes.every((s) => PURGE_SCOPES.includes(s))) {
+    res.status(400).json({ error: 'Ungültige Auswahl.' });
+    return;
+  }
+  const deleted: Record<string, number> = {};
+  try {
+    db.transaction(() => {
+      if (scopes.includes('demo')) {
+        deleted.demo = purgeDemo();
+      }
+      if (scopes.includes('services')) {
+        db.prepare('DELETE FROM observations').run();
+        deleted.services = db.prepare('DELETE FROM services').run().changes;
+        deleted.scans = db.prepare('DELETE FROM scans').run().changes;
+      }
+      if (scopes.includes('discovery')) {
+        db.prepare('DELETE FROM discovery_checks').run();
+        deleted.discovery = db.prepare('DELETE FROM discovery_hosts').run().changes;
+        db.prepare('DELETE FROM discovery_runs').run();
+      }
+      if (scopes.includes('hosts')) {
+        deleted.hosts = db.prepare('DELETE FROM hosts').run().changes;
+      }
+      if (scopes.includes('cards')) {
+        deleted.cards = db.prepare('DELETE FROM portal_cards').run().changes;
+        db.prepare('DELETE FROM portal_dismissed').run();
+      }
+    })();
+    res.json({ ok: true, deleted });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 });
 
 // ---- Single-Container Flask + Docker Bundle Export (allowlisted read-only) ----
