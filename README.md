@@ -10,7 +10,7 @@ Hinweis: Der Repository-Name und der Seitenkopf der Oberfläche heißen teilweis
 
 | Bereich | Inhalt |
 | :--- | :--- |
-| Portal | Gruppierte Dienst-Karten, Favoriten, Suche, Icons, Notizen, JSON-Backup und Restore. Neue Scan-Funde erscheinen als Vorschläge und lassen sich mit einem Klick übernehmen oder ignorieren. |
+| Portal | Gruppierte Dienst-Karten in sieben Ansichten (Karten, Grid, Kacheln, Liste, Kompakt, 3 Zeilen, Bento), Favoriten, Suche, Icons, Notizen, JSON-Backup und Restore. Neue Scan-Funde erscheinen als Vorschläge und lassen sich mit einem Klick übernehmen oder ignorieren. |
 | Scanner | TCP- und HTTP(S)-Scan, Portbereiche werden nie gekürzt, Archiv nicht mehr erreichbarer Dienste, CSV-Export. Scan-Profile (Name, Ziel, Ports), Laufzeit und Restzeitschätzung während eines Scans. |
 | Discovery | Host-Erkennung per TCP-Probe und ARP. |
 | Geräte | Bestand mit Typ, Label, „bekannt“ und „Alarm“. Online-Monitor (Standard alle 120 s) mit Verlauf (Standard 168 h), MAC und Hersteller-Hinweis (kleine eingebaute Tabelle). Ansicht als Tabelle oder Karten. |
@@ -24,17 +24,22 @@ Beim ersten Start werden bekannte Demo-Daten einmalig entfernt. Echte Scan-Ergeb
 
 ---
 
-## Schnellstart (Standalone-Container)
+## Schnellstart (fertiges Image)
+
+`docker-compose.yml` zieht das Image `ghcr.io/jbkunama1/hai.lanwizard` (Standard-Tag `latest`) und baut nichts lokal.
 
 ```bash
 cp .env.example .env
 docker network create highfishnetwork || true
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
 Aufruf: `http://<host>:3088/` (Port über `LANPORTAL_PORT`, ersatzweise `LANSCAN_PORT`).
 
-Für Portainer liegt [`compose.portainer.yaml`](compose.portainer.yaml) bereit (Image aus GHCR). Der Workflow unter `.github/workflows` baut bei jedem Push, prüft Lint, Build und einen Container-Smoke-Test und veröffentlicht ein Multi-Arch-Image (`amd64`, `arm64`).
+In Portainer legst du den Stack mit dem Inhalt von `docker-compose.yml` an (Web-Editor oder Git) und aktualisierst ihn mit „Re-pull image and redeploy“. Ist das GHCR-Paket privat, hinterlegst du unter Registries `ghcr.io` mit einem GitHub-Token (`read:packages`).
+
+Das Image baut der Workflow unter `.github/workflows` bei jedem Push. Er prüft Lint, Build und einen Container-Smoke-Test und veröffentlicht danach ein Multi-Arch-Image (`amd64`, `arm64`). Tags: `latest` (Stand von `main`), `main` und `sha-<kurz>` für feste Stände. Über `LANPORTAL_VERSION` lässt sich ein Tag festlegen, zum Beispiel für ein Rollback.
 
 ---
 
@@ -43,6 +48,7 @@ Für Portainer liegt [`compose.portainer.yaml`](compose.portainer.yaml) bereit (
 | Variable | Standard | Beschreibung |
 | :--- | :--- | :--- |
 | `LANPORTAL_PORT` | `3088` | Externer Port (Container intern `3000`). Fällt auf `LANSCAN_PORT` zurück. |
+| `LANPORTAL_VERSION` | `latest` | Image-Tag. |
 | `ADMIN_PASSWORD` | leer | Passwort für die Oberfläche. Leer bedeutet: kein Login, die App warnt im Log. Nur über Umgebungsvariable, nicht in der Oberfläche änderbar. |
 | `ALLOWED_NETWORKS` | `192.168.178.0/24` | Erlaubte Zielnetze (CIDR, kommagetrennt). Gilt für Scans, Monitor und alle Werkzeuge. |
 | `TRUSTED_HOSTS` | leer | Optionale Host-Header-Allowlist. |
@@ -96,6 +102,8 @@ npm run build    # Frontend nach dist/
 
 Das Server-Bundle entsteht im Dockerfile mit esbuild (`server.ts` zieht `integrations.ts`, `extras.ts` und `guards.ts` hinein). Neue Dateien im Projektroot müssen im Dockerfile in der `COPY`-Zeile des Builders stehen.
 
+Lokaler Image-Build ohne GHCR: `docker build -t hai-lanportal:local .` und in `docker-compose.yml` vorübergehend `image` auf diesen Namen setzen.
+
 ---
 
 ## Sicherheit
@@ -114,7 +122,7 @@ Das Server-Bundle entsteht im Dockerfile mit esbuild (`server.ts` zieht `integra
 
 Stand: 23.12.2026. Der Code wurde nicht in einer echten Umgebung getestet. Offen sind: Lauf von CI und Container-Start, MCP-Handshake mit einem echten Client, Telegram-Kommunikation, Monitor im echten LAN.
 
-Nicht umgesetzt: Sperre nach Fehlversuchen beim Login, Notizen pro Gerät, globale Zeitleiste, Tailscale-Peers, InfluxDB-Export, Befehlspalette, vollständige Hersteller-Datenbank (OUI).
+Nicht umgesetzt: Sperre nach Fehlversuchen beim Login, Notizen pro Gerät, globale Zeitleiste, Tailscale-Peers, InfluxDB-Export, Befehlspalette, vollständige Hersteller-Datenbank (OUI), im Admin-Tab einstellbare Standard-Ansichten.
 
 ---
 
@@ -126,4 +134,4 @@ Der Ordner [`docker-integration/`](docker-integration/) enthält Drop-in-Dateien
 
 ## Lizenz
 
-MIT. Basiert auf und erweitert [jbkunama1/hAI.LANSCAN](https://github.com/jbkunama1/hAI.LANSCAN). Es wurde kein Code aus NETworkManager übernommen (GPL-3.0).
+MIT. Basiert auf und erweitert [jbkunama1/hAI.LANSCAN](https://github.com/jbkunama1/hAI.LANSCAN). Es wurde kein Code aus NETworkManager (GPL-3.0) übernommen.
