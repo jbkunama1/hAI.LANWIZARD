@@ -27,7 +27,34 @@ interface ScannerViewProps {
   onExportCsv: () => void;
 }
 
-type SubView = 'index' | 'scan' | 'history';
+type SubView = 'index' | 'archive' | 'scan' | 'history';
+type ViewMode = 'cards' | 'grid' | 'list' | 'compact' | 'detail';
+
+const VIEW_KEY = 'lanwizard-index-view';
+
+const VIEW_OPTIONS: Array<{ id: ViewMode; label: string; hint: string }> = [
+  { id: 'cards', label: 'Karten', hint: 'Hosts als Karten, 2 Spalten' },
+  { id: 'grid', label: 'Grid', hint: 'Hosts als Karten, 3 Spalten' },
+  { id: 'list', label: 'Liste', hint: 'Tabelle, eine Zeile je Dienst' },
+  { id: 'compact', label: 'Kompakt', hint: 'Dichte Einzeiler im Raster' },
+  { id: 'detail', label: '3 Zeilen', hint: 'Je Dienst drei Zeilen mit allen Details' },
+];
+
+function loadViewMode(): ViewMode {
+  try {
+    const raw = localStorage.getItem(VIEW_KEY);
+    if (raw && VIEW_OPTIONS.some((o) => o.id === raw)) return raw as ViewMode;
+  } catch {
+    // ignore storage errors
+  }
+  return 'cards';
+}
+
+function deltaLabel(delta: string): string {
+  if (delta === 'new') return 'Neu';
+  if (delta === 'changed') return 'Geändert';
+  return '';
+}
 
 export function ScannerView({
   services,
@@ -43,8 +70,9 @@ export function ScannerView({
   onExportCsv,
 }: ScannerViewProps) {
   const [subView, setSubView] = useState<SubView>('index');
+  const [viewMode, setViewMode] = useState<ViewMode>(loadViewMode);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'web' | 'new' | 'changed' | 'stale'>('all');
+  const [filter, setFilter] = useState<'all' | 'web' | 'new' | 'changed'>('all');
 
   const [targets, setTargets] = useState(settings.targets);
   const [ports, setPorts] = useState(settings.ports);
@@ -72,23 +100,38 @@ export function ScannerView({
     }
   }, [prefillHost, onConsumePrefill]);
 
+  function changeViewMode(next: ViewMode) {
+    setViewMode(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  const matchesSearch = (s: ServiceRow, q: string): boolean =>
+    !q ||
+    `${s.ip} ${s.port} ${s.service} ${s.title} ${s.host_name} ${s.host_tags} ${s.server}`
+      .toLowerCase()
+      .includes(q);
+
+  const activeServices = useMemo(() => services.filter((s) => s.status_delta !== 'stale'), [services]);
+  const archivedServices = useMemo(() => services.filter((s) => s.status_delta === 'stale'), [services]);
+
   const filteredServices = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const sevenDaysMs = 7 * 86400 * 1000;
-    return services.filter((s) => {
+    return activeServices.filter((s) => {
       if (filter === 'web' && !s.url) return false;
       if (filter === 'new' && s.status_delta !== 'new') return false;
       if (filter === 'changed' && s.status_delta !== 'changed' && s.status_delta !== 'new') return false;
-      if (filter === 'stale') {
-        const ts = Date.parse(s.last_seen);
-        if (s.status_delta !== 'stale' && (Number.isNaN(ts) || Date.now() - ts < sevenDaysMs)) return false;
-      }
-      if (!q) return true;
-      return `${s.ip} ${s.port} ${s.service} ${s.title} ${s.host_name} ${s.host_tags} ${s.server}`
-        .toLowerCase()
-        .includes(q);
+      return matchesSearch(s, q);
     });
-  }, [services, search, filter]);
+  }, [activeServices, search, filter]);
+
+  const filteredArchive = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return archivedServices.filter((s) => matchesSearch(s, q));
+  }, [archivedServices, search]);
 
   const groupedByHost = useMemo(() => {
     const map = new Map<
@@ -123,14 +166,243 @@ export function ScannerView({
   const progressPct =
     scanStatus.total > 0 ? Math.min(100, Math.round((scanStatus.done / scanStatus.total) * 100)) : 0;
 
+  function metaLine(svc: ServiceRow): string {
+    return [
+      svc.service,
+      svc.http_status ? `HTTP ${svc.http_status}` : '',
+      svc.server,
+      `gesehen ${formatRelativeDe(svc.last_seen)}`,
+      deltaLabel(svc.status_delta),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+
+  function renderPromote(svc: ServiceRow) {
+    const key = `${svc.ip}:${svc.port}`;
+    if (svc.portal_card_id) {
+      return (
+        <span className="inline-flex h-9 items-center gap-1.5 text-xs font-medium text-[var(--status-ok)]">
+          <Check className="h-3.5 w-3.5" />
+          Im Portal
+        </span>
+      );
+    }
+    return (
+      <button
+        type="button"
+        disabled={promotingKey === key}
+        onClick={async () => {
+          setPromotingKey(key);
+          try {
+            await onPromoteService(svc.ip, svc.port);
+          } finally {
+            setPromotingKey(null);
+          }
+        }}
+        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-3 text-xs font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-fg)] disabled:opacity-50 whitespace-nowrap"
+      >
+        <Plus className="h-3.5 w-3.5" />
+        Ins Portal
+      </button>
+    );
+  }
+
+  function renderLink(svc: ServiceRow) {
+    if (!svc.url) return null;
+    return (
+      <a
+        href={safeHref(svc.url)}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`${svc.url} öffnen`}
+        className="text-[var(--accent)] hover:opacity-80"
+      >
+        <ExternalLink className="h-3.5 w-3.5" />
+      </a>
+    );
+  }
+
+  function renderHostCard(host: (typeof groupedByHost)[number]) {
+    return (
+      <article key={host.ip} className="surface-card rounded-2xl p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="font-display truncate text-base font-semibold tracking-tight text-[var(--text)]">
+              {host.name || host.ip}
+            </h3>
+            <p className="font-mono-tabular mt-0.5 text-xs text-[var(--text-muted)]">
+              {host.ip}
+              {host.tags ? ` · ${host.tags}` : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setEditingHost({ ip: host.ip, name: host.name, tags: host.tags, notes: host.notes })
+            }
+            aria-label={`Host ${host.ip} bearbeiten`}
+            className="flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] whitespace-nowrap"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            Host
+          </button>
+        </div>
+
+        {host.notes && <p className="mt-2 text-xs text-[var(--text-muted)]">{host.notes}</p>}
+
+        <div className="mt-3 divide-y divide-[var(--border)] border-t border-[var(--border)]">
+          {host.services.map((svc) => (
+            <div
+              key={`${svc.ip}:${svc.port}`}
+              className="flex flex-col justify-between gap-2.5 py-3 sm:flex-row sm:items-center"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono-tabular text-sm font-semibold text-[var(--text)]">:{svc.port}</span>
+                  <span className="truncate text-sm text-[var(--text)]">
+                    {svc.title || svc.service.toUpperCase()}
+                  </span>
+                  {renderLink(svc)}
+                </div>
+                <p className="font-mono-tabular mt-0.5 text-xs text-[var(--text-muted)]">{metaLine(svc)}</p>
+              </div>
+              <div className="shrink-0">{renderPromote(svc)}</div>
+            </div>
+          ))}
+        </div>
+      </article>
+    );
+  }
+
+  function renderIndex() {
+    if (groupedByHost.length === 0) {
+      return (
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+          <p className="text-sm font-semibold text-[var(--text)]">Keine passenden Scan-Funde</p>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
+            Filter anpassen oder einen neuen Portscan starten.
+          </p>
+        </div>
+      );
+    }
+
+    if (viewMode === 'cards') {
+      return <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{groupedByHost.map(renderHostCard)}</div>;
+    }
+    if (viewMode === 'grid') {
+      return (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {groupedByHost.map(renderHostCard)}
+        </div>
+      );
+    }
+
+    if (viewMode === 'list') {
+      return (
+        <section className="surface-card overflow-hidden rounded-2xl">
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-xs text-[var(--text-muted)]">
+                  <th className="px-4 py-3 font-medium">Host</th>
+                  <th className="px-4 py-3 font-medium">Port</th>
+                  <th className="px-4 py-3 font-medium">Dienst</th>
+                  <th className="px-4 py-3 font-medium">Details</th>
+                  <th className="px-4 py-3 text-right font-medium">Aktion</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {filteredServices.map((svc) => (
+                  <tr key={`${svc.ip}:${svc.port}`} className="hover:bg-[var(--surface-hover)]">
+                    <td className="px-4 py-2.5">
+                      <div className="text-sm text-[var(--text)]">{svc.host_name || svc.ip}</div>
+                      <div className="font-mono-tabular text-xs text-[var(--text-muted)]">{svc.ip}</div>
+                    </td>
+                    <td className="font-mono-tabular px-4 py-2.5 text-sm font-semibold text-[var(--text)]">
+                      {svc.port}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <span className="inline-flex items-center gap-2 text-sm text-[var(--text)]">
+                        {svc.title || svc.service.toUpperCase()}
+                        {renderLink(svc)}
+                      </span>
+                    </td>
+                    <td className="font-mono-tabular px-4 py-2.5 text-xs text-[var(--text-muted)]">
+                      {metaLine(svc)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right">{renderPromote(svc)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      );
+    }
+
+    if (viewMode === 'compact') {
+      return (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {filteredServices.map((svc) => (
+            <div
+              key={`${svc.ip}:${svc.port}`}
+              className="surface-card flex items-center justify-between gap-2 rounded-xl px-3 py-2"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm text-[var(--text)]">
+                  <span className="font-mono-tabular font-semibold">{svc.ip}:{svc.port}</span>
+                  <span className="text-[var(--text-muted)]">
+                    {' · '}
+                    {svc.title || svc.host_name || svc.service}
+                  </span>
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {renderLink(svc)}
+                {renderPromote(svc)}
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    return (
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        {filteredServices.map((svc) => (
+          <article
+            key={`${svc.ip}:${svc.port}`}
+            className="surface-card flex items-start justify-between gap-3 rounded-2xl p-4"
+          >
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="flex items-center gap-2 text-sm font-semibold text-[var(--text)]">
+                <span className="font-mono-tabular">:{svc.port}</span>
+                <span className="truncate">{svc.title || svc.service.toUpperCase()}</span>
+                {renderLink(svc)}
+              </p>
+              <p className="font-mono-tabular truncate text-xs text-[var(--text-muted)]">
+                {svc.ip}
+                {svc.host_name ? ` · ${svc.host_name}` : ''}
+                {svc.host_tags ? ` · ${svc.host_tags}` : ''}
+              </p>
+              <p className="font-mono-tabular truncate text-xs text-[var(--text-muted)]">{metaLine(svc)}</p>
+            </div>
+            <div className="shrink-0">{renderPromote(svc)}</div>
+          </article>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
-      {/* Sub-Navigation analog zu hAI.LANSCAN */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="surface-card inline-flex rounded-2xl p-1" role="tablist">
+        <div className="surface-card inline-flex flex-wrap rounded-2xl p-1" role="tablist">
           {(
             [
-              { id: 'index', label: `Port-Index (${services.length})` },
+              { id: 'index', label: `Port-Index (${activeServices.length})` },
+              { id: 'archive', label: `Archiv (${archivedServices.length})` },
               { id: 'scan', label: scanStatus.running ? 'Scan läuft…' : 'Scan starten' },
               { id: 'history', label: `Verlauf (${scans.length})` },
             ] as const
@@ -162,7 +434,6 @@ export function ScannerView({
         </button>
       </div>
 
-      {/* Live Scan-Banner falls ein Scan im Hintergrund läuft */}
       {scanStatus.running && (
         <div className="rounded-2xl border border-[var(--accent)]/50 bg-[var(--surface)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -192,7 +463,6 @@ export function ScannerView({
         </div>
       )}
 
-      {/* VIEW 1: PORT-INDEX */}
       {subView === 'index' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_240px]">
@@ -214,148 +484,106 @@ export function ScannerView({
               onChange={(e) => setFilter(e.target.value as typeof filter)}
               className="h-11 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
             >
-              <option value="all">Alle Funde ({services.length})</option>
+              <option value="all">Alle Funde ({activeServices.length})</option>
               <option value="web">Weboberflächen</option>
               <option value="new">Neue Funde</option>
               <option value="changed">Geänderte Ports</option>
-              <option value="stale">Seit ≥ 7 Tagen nicht gesehen</option>
             </select>
           </div>
 
-          <p className="text-xs text-[var(--text-muted)]">
-            Historisches LANSCAN-Inventar ({groupedByHost.length} Hosts · {filteredServices.length} Dienste). Jeder Fund kann mit einem Klick direkt als Karte ins Portal übernommen werden.
-          </p>
-
-          {groupedByHost.length === 0 ? (
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
-              <p className="text-sm font-semibold text-[var(--text)]">Keine passenden Scan-Funde</p>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">
-                Filter anpassen oder einen neuen Portscan starten.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {groupedByHost.map((host) => (
-                <article
-                  key={host.ip}
-                  className="surface-card rounded-2xl p-5"
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-[var(--text-muted)]">
+              {groupedByHost.length} Hosts · {filteredServices.length} erreichbare Dienste. Nicht mehr erreichbare Funde liegen im Archiv.
+            </p>
+            <div className="surface-card inline-flex flex-wrap rounded-2xl p-1" role="group" aria-label="Ansicht wählen">
+              {VIEW_OPTIONS.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  title={o.hint}
+                  aria-pressed={viewMode === o.id}
+                  onClick={() => changeViewMode(o.id)}
+                  className={`h-8 rounded-xl px-3 text-xs font-semibold transition-all duration-150 whitespace-nowrap ${
+                    viewMode === o.id
+                      ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                  }`}
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h3 className="font-display truncate text-base font-semibold tracking-tight text-[var(--text)]">
-                        {host.name || host.ip}
-                      </h3>
-                      <p className="font-mono-tabular mt-0.5 text-xs text-[var(--text-muted)]">
-                        {host.ip}
-                        {host.tags ? ` · ${host.tags}` : ''}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingHost({
-                          ip: host.ip,
-                          name: host.name,
-                          tags: host.tags,
-                          notes: host.notes,
-                        })
-                      }
-                      aria-label={`Host ${host.ip} bearbeiten`}
-                      className="flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] whitespace-nowrap"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      Host
-                    </button>
-                  </div>
-
-                  {host.notes && (
-                    <p className="mt-2 text-xs text-[var(--text-muted)]">{host.notes}</p>
-                  )}
-
-                  <div className="mt-3 divide-y divide-[var(--border)] border-t border-[var(--border)]">
-                    {host.services.map((svc) => {
-                      const key = `${svc.ip}:${svc.port}`;
-                      const alreadyInPortal = Boolean(svc.portal_card_id);
-                      return (
-                        <div
-                          key={key}
-                          className="flex flex-col justify-between gap-2.5 py-3 sm:flex-row sm:items-center"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono-tabular text-sm font-semibold text-[var(--text)]">
-                                :{svc.port}
-                              </span>
-                              <span className="truncate text-sm text-[var(--text)]">
-                                {svc.title || svc.service.toUpperCase()}
-                              </span>
-                              {svc.url && (
-                                <a
-                                  href={safeHref(svc.url)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label={`${svc.url} öffnen`}
-                                  className="text-[var(--accent)] hover:opacity-80"
-                                >
-                                  <ExternalLink className="h-3.5 w-3.5" />
-                                </a>
-                              )}
-                            </div>
-                            <p className="font-mono-tabular mt-0.5 text-xs text-[var(--text-muted)]">
-                              {svc.service}
-                              {svc.http_status ? ` · HTTP ${svc.http_status}` : ''}
-                              {svc.server ? ` · ${svc.server}` : ''}
-                              {` · gesehen ${formatRelativeDe(svc.last_seen)}`}
-                              {svc.status_delta === 'new' ? ' · Neu' : ''}
-                              {svc.status_delta === 'changed' ? ' · Geändert' : ''}
-                              {svc.status_delta === 'stale' ? ' · Veraltet' : ''}
-                            </p>
-                          </div>
-
-                          <div className="shrink-0">
-                            {alreadyInPortal ? (
-                              <span className="inline-flex h-9 items-center gap-1.5 text-xs font-medium text-[var(--status-ok)]">
-                                <Check className="h-3.5 w-3.5" />
-                                Im Portal
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={promotingKey === key}
-                                onClick={async () => {
-                                  setPromotingKey(key);
-                                  try {
-                                    await onPromoteService(svc.ip, svc.port);
-                                  } finally {
-                                    setPromotingKey(null);
-                                  }
-                                }}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--accent)]/50 bg-[var(--accent-soft)] px-3 text-xs font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--accent-fg)] disabled:opacity-50 whitespace-nowrap"
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                                Ins Portal
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </article>
+                  {o.label}
+                </button>
               ))}
             </div>
+          </div>
+
+          {renderIndex()}
+        </div>
+      )}
+
+      {subView === 'archive' && (
+        <div className="space-y-4">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Archiv durchsuchen…"
+              aria-label="Archiv durchsuchen"
+              className="h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] pl-10 pr-4 text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+          <p className="text-xs text-[var(--text-muted)]">
+            Funde, die beim letzten vollständigen Scan ihres Bereichs nicht mehr erreichbar waren. Wird ein Dienst erneut gefunden, kehrt er automatisch in den Port-Index zurück.
+          </p>
+          {filteredArchive.length === 0 ? (
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+              <p className="text-sm font-semibold text-[var(--text)]">Archiv ist leer</p>
+            </div>
+          ) : (
+            <section className="surface-card overflow-hidden rounded-2xl">
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] text-xs text-[var(--text-muted)]">
+                      <th className="px-4 py-3 font-medium">Host</th>
+                      <th className="px-4 py-3 font-medium">Port</th>
+                      <th className="px-4 py-3 font-medium">Dienst</th>
+                      <th className="px-4 py-3 font-medium">Zuletzt gesehen</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {filteredArchive.map((svc) => (
+                      <tr key={`${svc.ip}:${svc.port}`} className="opacity-80 hover:bg-[var(--surface-hover)]">
+                        <td className="px-4 py-2.5">
+                          <div className="text-sm text-[var(--text)]">{svc.host_name || svc.ip}</div>
+                          <div className="font-mono-tabular text-xs text-[var(--text-muted)]">{svc.ip}</div>
+                        </td>
+                        <td className="font-mono-tabular px-4 py-2.5 text-sm font-semibold text-[var(--text)]">
+                          {svc.port}
+                        </td>
+                        <td className="px-4 py-2.5 text-sm text-[var(--text)]">
+                          {svc.title || svc.service.toUpperCase()}
+                        </td>
+                        <td className="font-mono-tabular px-4 py-2.5 text-xs text-[var(--text-muted)]">
+                          {formatTimestampDe(svc.last_seen)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
           )}
         </div>
       )}
 
-      {/* VIEW 2: SCAN STARTEN */}
       {subView === 'scan' && (
         <section className="surface-card max-w-2xl rounded-2xl p-6">
           <h2 className="font-display text-lg font-semibold tracking-tight text-[var(--text)]">
             TCP- &amp; HTTP(S)-Portscan starten
           </h2>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
-            Nutzt exakt die unveränderte LANSCAN-Scanlogik. Neue erkannte Webdienste erscheinen automatisch als Vorschlag im Portal.
+            Portbereiche werden vollständig gescannt, ohne Kürzung. Neue erkannte Webdienste erscheinen automatisch als Vorschlag im Portal.
           </p>
 
           {scanError && (
@@ -399,6 +627,7 @@ export function ScannerView({
                 </option>
                 <option value="22,80,443,8080,8443">Web &amp; SSH</option>
                 <option value="1-1024">Well-Known Ports (1–1024)</option>
+                <option value="1-65535">Alle TCP-Ports (1–65535, dauert länger)</option>
               </select>
             </div>
 
@@ -443,7 +672,6 @@ export function ScannerView({
         </section>
       )}
 
-      {/* VIEW 3: SCANVERLAUF */}
       {subView === 'history' && (
         <section className="surface-card overflow-hidden rounded-2xl">
           <div className="overflow-x-auto">
@@ -453,6 +681,7 @@ export function ScannerView({
                   <th className="px-4 py-3 font-medium">ID</th>
                   <th className="px-4 py-3 font-medium">Start</th>
                   <th className="px-4 py-3 font-medium">Ziel</th>
+                  <th className="px-4 py-3 font-medium">Ports</th>
                   <th className="px-4 py-3 font-medium">Status</th>
                   <th className="px-4 py-3 text-right font-medium">Funde</th>
                 </tr>
@@ -465,6 +694,9 @@ export function ScannerView({
                       {formatTimestampDe(row.started)}
                     </td>
                     <td className="font-mono-tabular px-4 py-3 text-xs text-[var(--text)]">{row.targets}</td>
+                    <td className="font-mono-tabular max-w-[200px] truncate px-4 py-3 text-xs text-[var(--text-muted)]">
+                      {row.ports}
+                    </td>
                     <td className="px-4 py-3 text-xs">
                       <span
                         className={
@@ -495,7 +727,6 @@ export function ScannerView({
         </section>
       )}
 
-      {/* Host-Metadaten Editor Modal */}
       {editingHost && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-xs sm:items-center sm:p-4"
@@ -523,12 +754,7 @@ export function ScannerView({
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await onSaveHostMeta(
-                  editingHost.ip,
-                  editingHost.name,
-                  editingHost.tags,
-                  editingHost.notes
-                );
+                await onSaveHostMeta(editingHost.ip, editingHost.name, editingHost.tags, editingHost.notes);
                 setEditingHost(null);
               }}
               className="space-y-4 p-5"
