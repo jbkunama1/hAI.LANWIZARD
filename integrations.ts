@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { Express, Request, Response } from 'express';
+import { EXTRA_TOOLS, botExtra, profileByName, registerExtras, setAlertHandler, startExtras } from './extras';
 
 // MCP (Streamable HTTP, JSON-Antworten) und Telegram-Bot.
 // Beide sprechen ausschließlich über die Bearer-geschützte API der eigenen App (Loopback) mit MCP_TOKEN.
@@ -174,6 +175,8 @@ const TOOLS: Tool[] = [
   },
 ];
 
+TOOLS.push(...EXTRA_TOOLS);
+
 const rpcResult = (id: unknown, result: unknown): Json => ({ jsonrpc: '2.0', id, result });
 const rpcError = (id: unknown, code: number, message: string): Json => ({
   jsonrpc: '2.0',
@@ -190,7 +193,7 @@ async function handleRpc(msg: Json): Promise<Json | null> {
       return rpcResult(id, {
         protocolVersion: PROTOCOLS.includes(wanted) ? wanted : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'hAI.LANWIZARD', version: '1.0.0' },
+        serverInfo: { name: 'hAI.LANWIZARD', version: '1.1.0' },
       });
     }
     case 'notifications/initialized':
@@ -218,6 +221,7 @@ async function handleRpc(msg: Json): Promise<Json | null> {
 }
 
 export function registerMcp(app: Express): void {
+  registerExtras(app);
   app.all('/mcp', async (req: Request, res: Response) => {
     if (!tokenValid()) {
       res.status(503).json({ error: 'MCP_TOKEN nicht gesetzt (mindestens 24 Zeichen).' });
@@ -359,6 +363,7 @@ function nowIn(zone: string): { day: string; hour: number; minute: number } {
 const MENU: Btn[][] = [
   [['📡 Status', 'status'], ['🗂 Index', 'index']],
   [['🌐 Webscan', 'web'], ['🔎 Ports 1-1024', 'full']],
+  [['🧩 Geräte', 'devices'], ['🧪 Umgebung', 'env']],
   [['⏹ Stoppen', 'stop'], ['⚙️ Admin', 'admin']],
   [['📊 Zusammenfassung', 'report']],
 ];
@@ -424,6 +429,11 @@ async function runBot(bot: string, admins: Set<number>, dataDir: string): Promis
         ? { reply_markup: { inline_keyboard: buttons.map((row) => row.map(([label, cb]) => ({ text: label, callback_data: cb }))) } }
         : {}),
     });
+
+  // Alarme des Monitors (neues Gerät, Gerät online/offline) an alle freigegebenen Admins
+  setAlertHandler((text) => {
+    for (const a of admins) void send(a, text).catch(() => undefined);
+  });
 
   const preview = (user: number, chat: number, route: string, data: Json, title: string): Promise<any> => {
     const now = Date.now();
@@ -537,6 +547,10 @@ async function runBot(bot: string, admins: Set<number>, dataDir: string): Promis
           ports = parts[2] || '80,443,8080,8443';
         }
         await preview(user, chatId, '/api/scan', { targets: target, ports }, '🔎 TCP-Scan bestätigen');
+      } else if (action.startsWith('/profile ')) {
+        const prof = await profileByName(action.slice(9));
+        if (!prof) throw new Error('Unknown profile');
+        await preview(user, chatId, '/api/scan', { targets: prof.targets, ports: prof.ports }, '📁 Scan-Profil bestätigen');
       } else if (action === 'stop' || action === '/stop') {
         await preview(user, chatId, '/api/stop', {}, '⏹ Laufenden Scan stoppen');
       } else if (action === 'admin' || action === '/admin') {
@@ -566,9 +580,11 @@ async function runBot(bot: string, admins: Set<number>, dataDir: string): Promis
           '✏️ Hostdaten ersetzen'
         );
       } else {
+        const extra = await botExtra(action);
         await send(
           chatId,
-          '👋 <b>hAI.LANWIZARD</b>\n📡 /status · 🗂 /index · 📊 /report\n🔎 /scan ZIEL [PORTS]\n✏️ /name IP NAME · 🔍 /find TEXT',
+          extra ??
+            '👋 <b>hAI.LANWIZARD</b>\n📡 /status · 🗂 /index · 📊 /report\n🧩 /devices · 🕘 /history IP · 🏓 /ping IP PORT\n🧪 /env · 📁 /profiles · /profile NAME\n🔎 /scan ZIEL [PORTS]\n✏️ /name IP NAME · 🔍 /find TEXT',
           MENU
         );
       }
@@ -619,6 +635,7 @@ async function runBot(bot: string, admins: Set<number>, dataDir: string): Promis
 
 export function startIntegrations(port: number, dataDir: string): void {
   backendPort = port;
+  startExtras(port, dataDir);
   if (tokenValid()) console.log('MCP-Endpoint aktiv unter /mcp (Bearer MCP_TOKEN).');
   const bot = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
   if (!bot) return;
