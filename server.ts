@@ -10,6 +10,7 @@ import net from 'net';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { registerMcp, startIntegrations } from './integrations';
 
 dotenv.config();
 
@@ -377,6 +378,22 @@ function requireAuth(req: Request, res: Response, next: NextFunction): void {
     return;
   }
   res.status(401).json({ error: 'Anmeldung erforderlich' });
+}
+
+// Integrations-Token (MCP und Telegram-Bot): gilt nur für die ausdrücklich markierten API-Routen
+function hasIntegrationToken(req: Request): boolean {
+  const t = (process.env.MCP_TOKEN || '').trim();
+  if (t.length < 24 || t.startsWith('replace-with')) return false;
+  const header = req.headers.authorization || '';
+  return header.startsWith('Bearer ') && verifySecret(header.slice(7).trim(), t);
+}
+
+function requireAuthOrToken(req: Request, res: Response, next: NextFunction): void {
+  if (hasIntegrationToken(req)) {
+    next();
+    return;
+  }
+  requireAuth(req, res, next);
 }
 
 // ============================================================================
@@ -833,6 +850,9 @@ app.get('/healthz', (_req, res) => {
   res.json({ ok: true, service: 'hAI.LANPortal' });
 });
 
+// ---- MCP-Endpoint (eigene Bearer-Prüfung mit MCP_TOKEN) ----
+registerMcp(app);
+
 // ---- Auth endpoints ----
 app.get('/api/auth/state', (req, res) => {
   const state = isAuthRequired();
@@ -1200,12 +1220,12 @@ app.post('/api/portal/restore', requireAuth, (req, res) => {
   }
 });
 
-// ---- hAI.LANSCAN API (identische Endpunkte) ----
-app.get('/api/status', requireAuth, (_req, res) => {
+// ---- hAI.LANSCAN API (identische Endpunkte; Integrations-Token erlaubt) ----
+app.get('/api/status', requireAuthOrToken, (_req, res) => {
   res.json(scanState);
 });
 
-app.get('/api/services', requireAuth, (_req, res) => {
+app.get('/api/services', requireAuthOrToken, (_req, res) => {
   const rows = db.prepare(`
     SELECT s.ip, s.port, s.service, s.url, s.title, s.http_status, s.server,
            s.first_seen, s.last_seen, s.scan_id, s.status_delta,
@@ -1220,12 +1240,12 @@ app.get('/api/services', requireAuth, (_req, res) => {
   res.json(rows);
 });
 
-app.get('/api/scans', requireAuth, (_req, res) => {
+app.get('/api/scans', requireAuthOrToken, (_req, res) => {
   const rows = db.prepare('SELECT * FROM scans ORDER BY id DESC LIMIT 100').all();
   res.json(rows);
 });
 
-app.post('/api/scan', requireAuth, (req, res) => {
+app.post('/api/scan', requireAuthOrToken, (req, res) => {
   if (scanState.running || discoveryState.running) {
     res.status(409).json({ error: 'Ein Scan oder Discovery-Lauf ist bereits aktiv.' });
     return;
@@ -1257,12 +1277,12 @@ app.post('/api/scan', requireAuth, (req, res) => {
   }
 });
 
-app.post('/api/stop', requireAuth, (_req, res) => {
+app.post('/api/stop', requireAuthOrToken, (_req, res) => {
   scanState.cancelRequested = true;
   res.json({ ok: true });
 });
 
-app.post('/api/host', requireAuth, (req, res) => {
+app.post('/api/host', requireAuthOrToken, (req, res) => {
   const ip = String(req.body?.ip || '').trim();
   if (!ip) {
     res.status(400).json({ error: 'IP ist erforderlich.' });
@@ -1278,11 +1298,11 @@ app.post('/api/host', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/settings', requireAuth, (_req, res) => {
+app.get('/api/settings', requireAuthOrToken, (_req, res) => {
   res.json(loadSettings());
 });
 
-app.post('/api/settings', requireAuth, (req, res) => {
+app.post('/api/settings', requireAuthOrToken, (req, res) => {
   try {
     const d = req.body || {};
     const prev = loadSettings();
@@ -1479,6 +1499,7 @@ async function startServer(): Promise<void> {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`hAI.LANPortal server running on http://0.0.0.0:${PORT}`);
+    startIntegrations(PORT, path.dirname(DB_PATH));
   });
 }
 
