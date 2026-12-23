@@ -15,6 +15,9 @@ services:
       LANPORTAL_DB: /data/lanportal.db
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ALLOWED_NETWORKS: ${ALLOWED_NETWORKS:-192.168.178.0/24}
+      MCP_TOKEN: ${MCP_TOKEN:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ADMIN_IDS: ${TELEGRAM_ADMIN_IDS:-}
     volumes:
       - lanportal-data:/data
     networks:
