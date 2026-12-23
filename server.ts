@@ -244,7 +244,7 @@ function loadSettings(): ScanCfg {
 }
 
 // ============================================================================
-// Demo-Daten (alte Seeds und Simulation) – gezielt per Admin-Menü löschbar
+// Demo-Daten (alte Seeds und Simulation) – werden einmalig beim Start gelöscht
 // ============================================================================
 type Row = Array<string | number>;
 
@@ -323,6 +323,19 @@ function purgeDemo(): number {
   ).run();
   return n;
 }
+
+// Einmalige Bereinigung: Marker liegt in settings (id = 2)
+function purgeDemoOnce(): void {
+  const flag = db.prepare('SELECT id FROM settings WHERE id = 2').get();
+  if (flag) return;
+  const removed = purgeDemo();
+  db.prepare('INSERT INTO settings(id, data) VALUES(2, ?)').run(
+    JSON.stringify({ demo_purged: utcNow(), removed })
+  );
+  console.log(`Demo-Daten entfernt: ${removed} Einträge.`);
+}
+
+purgeDemoOnce();
 
 // ============================================================================
 // Authentication: Passwort ausschließlich über ADMIN_PASSWORD (ENV)
@@ -444,6 +457,7 @@ const discoveryState: DiscoveryJobState = {
   cancelRequested: false,
 };
 
+// Portbereiche werden nie gekürzt: ein Bereich wird vollständig aufgelöst.
 function parsePorts(input: string): number[] {
   const ports = new Set<number>();
   const parts = String(input || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -456,8 +470,7 @@ function parsePorts(input: string): number[] {
       if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b > 65535 || a > b) {
         throw new Error(`Ungültiger Portbereich: ${part}`);
       }
-      const limit = Math.min(b, a + 1024);
-      for (let p = a; p <= limit; p++) ports.add(p);
+      for (let p = a; p <= b; p++) ports.add(p);
     } else {
       const p = Number(part);
       if (!Number.isInteger(p) || p < 1 || p > 65535) {
@@ -582,6 +595,24 @@ async function runPool<T>(items: T[], workers: number, fn: (x: T) => Promise<voi
   );
 }
 
+// Index-basierter Pool: baut keine Aufgabenliste auf (Host x Port kann Millionen Einträge ergeben)
+async function runIndexed(total: number, workers: number, fn: (i: number) => Promise<void>, stop: () => boolean): Promise<void> {
+  let idx = 0;
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(workers, total)) }, async () => {
+      while (!stop()) {
+        const i = idx++;
+        if (i >= total) break;
+        try {
+          await fn(i);
+        } catch {
+          /* einzelner Fehler stoppt den Lauf nicht */
+        }
+      }
+    })
+  );
+}
+
 const TLS_PORTS = new Set([443, 5001, 8006, 8443, 9443, 7443]);
 const PORT_NAMES: Record<number, string> = {
   22: 'ssh', 53: 'dns', 139: 'netbios', 445: 'smb', 1883: 'mqtt', 3306: 'mysql', 5432: 'postgres', 6379: 'redis',
@@ -689,7 +720,7 @@ function readArp(): Map<string, string> {
 
 async function runScan(scanId: number, hosts: string[], ports: number[], cfg: ScanCfg): Promise<void> {
   const timeoutMs = Math.round(cfg.timeout * 1000);
-  const jobs = hosts.flatMap((ip) => ports.map((port) => ({ ip, port })));
+  const total = hosts.length * ports.length;
   const hostSet = new Set(hosts);
   const portSet = new Set(ports);
 
@@ -711,10 +742,12 @@ async function runScan(scanId: number, hosts: string[], ports: number[], cfg: Sc
   const named = new Set<string>();
 
   try {
-    await runPool(
-      jobs,
+    await runIndexed(
+      total,
       cfg.workers,
-      async ({ ip, port }) => {
+      async (i) => {
+        const ip = hosts[Math.floor(i / ports.length)];
+        const port = ports[i % ports.length];
         const r = await probePort(ip, port, timeoutMs);
         scanState.done += 1;
         if (r !== 'open') return;
@@ -920,6 +953,7 @@ app.get('/api/portal/state', requireAuth, (_req, res) => {
            s.first_seen, s.last_seen, s.status_delta, COALESCE(h.name, '') AS host_name
     FROM services s
     LEFT JOIN hosts h ON h.ip = s.ip
+    WHERE s.status_delta != 'stale'
     ORDER BY CASE WHEN s.url != '' THEN 0 ELSE 1 END, s.last_seen DESC, s.ip ASC, s.port ASC
   `).all() as Array<Record<string, unknown>>;
 
@@ -1230,7 +1264,9 @@ app.get('/api/status', requireAuthOrToken, (_req, res) => {
   res.json(scanState);
 });
 
-app.get('/api/services', requireAuthOrToken, (_req, res) => {
+// Web-UI erhält alle Funde (inkl. Archiv); MCP und Telegram-Bot nur erreichbare Funde
+app.get('/api/services', requireAuthOrToken, (req, res) => {
+  const activeOnly = hasIntegrationToken(req);
   const rows = db.prepare(`
     SELECT s.ip, s.port, s.service, s.url, s.title, s.http_status, s.server,
            s.first_seen, s.last_seen, s.scan_id, s.status_delta,
@@ -1240,6 +1276,7 @@ app.get('/api/services', requireAuthOrToken, (_req, res) => {
            (SELECT id FROM portal_cards pc WHERE pc.source_ip = s.ip AND pc.source_port = s.port LIMIT 1) AS portal_card_id
     FROM services s
     LEFT JOIN hosts h ON h.ip = s.ip
+    ${activeOnly ? "WHERE s.status_delta != 'stale'" : ''}
     ORDER BY s.ip ASC, s.port ASC
   `).all();
   res.json(rows);
