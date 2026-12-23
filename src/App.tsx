@@ -426,6 +426,10 @@ export default function App() {
     { id: 'admin', label: 'Admin', icon: <Settings className="h-5 w-5" /> },
   ];
 
+  // Archivierte (nicht mehr erreichbare) Funde zählen nicht zum aktiven Index
+  const archivedCount = services.filter((s) => s.status_delta === 'stale').length;
+  const activeServiceCount = services.length - archivedCount;
+
   const pageMeta: Record<ActiveTab, { title: string; summary: string }> = {
     portal: {
       title: 'LAN-Portal',
@@ -433,7 +437,7 @@ export default function App() {
     },
     scanner: {
       title: 'LANSCAN Port-Index',
-      summary: `${services.length} erkannte Dienste · ${scans.length} gespeicherte Läufe`,
+      summary: `${activeServiceCount} erreichbare Dienste · ${archivedCount} im Archiv · ${scans.length} gespeicherte Läufe`,
     },
     discovery: {
       title: 'Host-Discovery',
@@ -576,7 +580,7 @@ export default function App() {
         {activeTab === 'portal' && (
           <PortalView
             portalState={portalState}
-            totalServices={services.length}
+            totalServices={activeServiceCount}
             loading={loading}
             onOpenNewCard={() => {
               setEditingCard(null);
