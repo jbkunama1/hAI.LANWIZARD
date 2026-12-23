@@ -440,8 +440,8 @@ export default function App() {
       summary: `${discoveryHosts.filter((h) => h.responded).length} aktive Hosts · Bereich ${discoveryStatus.range_text}`,
     },
     admin: {
-      title: 'Administration & Container-Export',
-      summary: 'LANSCAN-Konfiguration · Backup · Drop-in Flask/Docker-Paket',
+      title: 'Administration',
+      summary: 'Standardwerte · Netzwerk-Erkennung · Backup · Daten bereinigen',
     },
   };
 
@@ -625,7 +625,6 @@ export default function App() {
         {activeTab === 'admin' && (
           <AdminView
             settings={settings}
-            authState={authState}
             onSaveSettings={async (next) => {
               await apiRequest('/api/settings', {
                 method: 'POST',
@@ -633,23 +632,6 @@ export default function App() {
               });
               setSettings(next);
               notify('LANSCAN-Einstellungen gespeichert.');
-            }}
-            onClaimPassword={async (password) => {
-              const res = await apiRequest<{ ok: boolean; token: string }>('/api/auth/claim', {
-                method: 'POST',
-                body: JSON.stringify({ password }),
-              });
-              setAuthToken(res.token);
-              notify('Passwortschutz aktiviert.');
-              await loadAll();
-            }}
-            onChangePassword={async (current, next) => {
-              const res = await apiRequest<{ ok: boolean; token: string }>('/api/auth/password', {
-                method: 'POST',
-                body: JSON.stringify({ current, next }),
-              });
-              setAuthToken(res.token);
-              notify('Passwort aktualisiert.');
             }}
             onRestoreBackup={async (json) => {
               const res = await apiRequest<{ ok: boolean; imported: number }>('/api/portal/restore', {
