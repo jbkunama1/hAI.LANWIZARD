@@ -52,7 +52,8 @@ export function ToolsView() {
   async function run(key: string, fn: () => Promise<unknown>) {
     setBusy(key);
     try {
-      setOut((o) => ({ ...o, [key]: { data: await fn() } }));
+      const data = await fn();
+      setOut((o) => ({ ...o, [key]: { data } }));
     } catch (err) {
       setOut((o) => ({ ...o, [key]: { error: (err as Error).message } }));
     } finally {
