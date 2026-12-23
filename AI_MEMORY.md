@@ -12,6 +12,7 @@ Ein Container (Node 22, Express, SQLite, React/Vite) vereint LAN-Portal, Scanner
 - Der Besitzer will Änderungen direkt auf `main` gepusht haben. Jeder Push über den Connector braucht trotzdem eine Bestätigung im Chat.
 - Zugangsdaten gehören nie in Chats, Commits oder Doku. Ein Klartext-Admin-Passwort wurde einmal im Chat veröffentlicht und muss geändert sein.
 - Nichts als „getestet“ oder „läuft“ melden, solange es nicht bestätigt ist. CI-Ergebnisse und Container-Logs liefert der Besitzer.
+- Laufende Einrichtung des Besitzers nicht ohne Rückfrage umbauen. Eine eigenmächtige Umstellung auf Host-Netzwerk lief nicht und wurde zurückgenommen.
 
 ## Architektur
 
@@ -37,23 +38,22 @@ Datenbank: `/data/lanportal.db`. Tabellen aus `extras.ts`: `devices`, `host_even
 - Alle Ziele laufen durch `ipAllowed`.
 - Der Monitor pausiert, solange ein Scan läuft, und legt den Bestand beim ersten Lauf ohne Alarme an.
 - Die kleine Hersteller-Tabelle ist nur ein Hinweis, keine vollständige OUI-Datenbank.
-- Beide Compose-Dateien nutzen `network_mode: host` und `cap_add: [NET_RAW]`, damit ARP, MAC und Hersteller funktionieren. Der Port kommt aus `PORT` (= `LANPORTAL_PORT`, Standard 3088). Ein Rollback auf Bridge ist im README beschrieben.
+- Die Compose-Dateien nutzen das Bridge-Netz `highfishnetwork` mit Port-Mapping `LANPORTAL_PORT:3000`. Das ist der Stand, der beim Besitzer läuft. Host-Netzwerk mit `NET_RAW` wurde am 23.12.2026 (Commit `ffeb6fb`) versucht und danach zurückgenommen, weil nach dem Umstellen nichts mehr lief. Die Ursache wurde nicht geklärt.
 
 ## Stolpersteine
 
 - Jede neue Datei im Projektroot muss im Dockerfile (Builder-Stufe, `COPY`-Zeile) stehen. `extras.ts` fehlte dort einmal, der Build scheiterte.
 - `npm run build` ist nur `vite build` ohne Typprüfung. CI führt `npm run lint` (`tsc --noEmit`) aus. Typfehler zeigen sich dort, nicht im Container-Build. Beispiel: `await` in einem synchronen Callback in `ToolsView.tsx`.
 - Der Connector überträgt Dateien nur komplett. Große Dateien gezielt vermeiden oder neue Dateien anlegen, statt bestehende umzuschreiben.
-- Im Host-Netzwerk hängt der Container nicht mehr an `highfishnetwork`. Andere Container erreichen ihn über Host-IP und Port. Der Port ist auf allen Host-Schnittstellen offen.
-- Der Healthcheck im Dockerfile nutzt `process.env.PORT`. Wer `PORT` ändert, muss nichts weiter anpassen. Der CI-Smoke-Test startet das Image allein mit Port 3000 und ist von der Compose-Datei unabhängig.
-- ICMP-Ping ist trotz `NET_RAW` unsicher (Nicht-Root, `no-new-privileges`). Nicht als funktionierend melden, bis es getestet ist.
-- Portainer baut den Stand, den es aus Git zieht. Nach Pushes neu aus Git ziehen. Ein Wechsel des Netzwerkmodus braucht ein neu erstelltes Container-Objekt.
+- Im Bridge-Netz fehlen im Container ARP, MAC und Hersteller. Die Oberfläche zeigt dann einen Umgebungs-Hinweis. Das ist bekannt und aktuell akzeptiert. Wer das ändern will, muss vorher klären, was beim Host-Modus scheiterte (Stack-Log des Besitzers anfordern) und ob andere Container über `highfishnetwork` auf die App zugreifen.
+- ICMP-Ping ist unsicher (Nicht-Root, `cap_drop: ALL`, `no-new-privileges`). Nicht als funktionierend melden, bis es getestet ist.
+- Portainer baut den Stand, den es aus Git zieht. Nach Pushes neu aus Git ziehen.
 
 ## Stand 23.12.2026
 
-Umgesetzt: MCP und Telegram, Scanner-Ansichten mit Archiv, ungekürzte Portbereiche, einmalige Demo-Bereinigung, Portal-Ansichten, Geräteliste, Online-Monitor mit Verlauf und Telegram-Alarmen, Scan-Profile, Zeitschätzung, Umgebungs-Banner, DNS, Subnetz, TCP-Ping, ICMP-Ping, Traceroute, `/metrics`, JSON- und CSV-Export, Tastenkürzel, Host-Netzwerk in den Compose-Dateien.
+Umgesetzt: MCP und Telegram, Scanner-Ansichten mit Archiv, ungekürzte Portbereiche, einmalige Demo-Bereinigung, Portal-Ansichten, Geräteliste, Online-Monitor mit Verlauf und Telegram-Alarmen, Scan-Profile, Zeitschätzung, Umgebungs-Banner, DNS, Subnetz, TCP-Ping, ICMP-Ping, Traceroute, `/metrics`, JSON- und CSV-Export, Tastenkürzel.
 
-Letzte bekannte Commits: `8396c91` (Backend-Erweiterungen), `0f343df` (Oberfläche), `6a3b00c` (Traceroute, Dockerfile-Fix), `640da05` (Fix `await` in `ToolsView.tsx`), `af019e1` (Doku), `ffeb6fb` (Host-Netzwerk, NET_RAW, Healthcheck).
+Letzte bekannte Commits: `8396c91` (Backend-Erweiterungen), `0f343df` (Oberfläche), `6a3b00c` (Traceroute, Dockerfile-Fix), `640da05` (Fix `await` in `ToolsView.tsx`), `af019e1` (Doku), `ffeb6fb` (Host-Netzwerk, zurückgenommen), `b601040` (Doku zum Host-Netzwerk, zurückgenommen). Danach folgt der Revert auf das Bridge-Netz.
 
 Nicht bestätigt: Ergebnis der CI nach `640da05`, Container-Start, MCP-Handshake mit echtem Client, Telegram, Monitor im echten LAN, ICMP-Ping.
 
