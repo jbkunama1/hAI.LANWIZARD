@@ -34,10 +34,8 @@ jobs:
       - name: Vite production build
         run: npm run build
 
-      - name: Validate Docker Compose files
-        run: |
-          docker compose -f docker-compose.yml config -q
-          docker compose -f compose.portainer.yaml config -q
+      - name: Validate Docker Compose file
+        run: docker compose -f docker-compose.yml config -q
 
       - name: Build local test image
         run: docker build --pull -t hai-lanportal:ci .
