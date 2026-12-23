@@ -1,6 +1,6 @@
 export type PaletteId = 'ocean' | 'forest' | 'sunset' | 'violet';
 export type ThemeMode = 'dark' | 'light';
-export type ActiveTab = 'portal' | 'scanner' | 'discovery' | 'admin';
+export type ActiveTab = 'portal' | 'scanner' | 'discovery' | 'devices' | 'tools' | 'admin';
 
 export interface PortalGroup {
   id: number;
@@ -156,4 +156,55 @@ export interface DockerBundleFile {
   label: string;
   description: string;
   content: string;
+}
+
+export interface DeviceRow {
+  ip: string;
+  kind: string;
+  label: string;
+  mac: string;
+  vendor: string;
+  known: number;
+  watch: number;
+  online: number;
+  first_seen: string;
+  last_seen: string;
+  last_change: string;
+  host_name: string;
+  host_tags: string;
+  open_ports: number;
+}
+
+export interface HostEvent {
+  ip: string;
+  ts: string;
+  kind: string;
+}
+
+export interface MonitorState {
+  last_run: string;
+  duration_ms: number;
+  checked: number;
+  online: number;
+  busy: boolean;
+  settings: {
+    monitor_enabled: boolean;
+    monitor_interval: number;
+    retention_hours: number;
+    monitor_ports: string;
+  };
+}
+
+export interface ScanProfile {
+  id: number;
+  name: string;
+  targets: string;
+  ports: string;
+}
+
+export interface EnvCheck {
+  ok: boolean;
+  interfaces: Array<{ name: string; address: string; allowed: boolean }>;
+  arp: { readable: boolean; entries: number };
+  warnings: string[];
 }

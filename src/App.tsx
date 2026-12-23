@@ -1,20 +1,25 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Compass,
+  Cpu,
   LayoutGrid,
   Lock,
   LogOut,
   Plus,
   Radar,
   Settings,
+  Wrench,
 } from 'lucide-react';
 import { AdminView } from './components/AdminView';
 import { AppearanceControls } from './components/AppearanceControls';
 import { CardModal } from './components/CardModal';
+import { DevicesView } from './components/DevicesView';
 import { DiscoveryView } from './components/DiscoveryView';
 import { GroupModal } from './components/GroupModal';
 import { PortalView } from './components/PortalView';
+import { EnvBanner, ProfilesPanel, ScanEta } from './components/ScanExtras';
 import { ScannerView } from './components/ScannerView';
+import { ToolsView } from './components/ToolsView';
 import { apiRequest, getAuthToken, setAuthToken } from './lib/api';
 import type {
   ActiveTab,
@@ -188,6 +193,29 @@ export default function App() {
     }, 500);
     return () => clearInterval(timer);
   }, [scanStatus.running, discoveryStatus.running, loadAll, notify]);
+
+  // Tastenkürzel: / Suche, R Aktualisieren, T Theme
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === '/') {
+        const s = document.querySelector<HTMLInputElement>('input[type=search]');
+        if (s) {
+          e.preventDefault();
+          s.focus();
+        }
+      } else if (e.key === 'r' || e.key === 'R') {
+        void loadAll();
+      } else if (e.key === 't' || e.key === 'T') {
+        setMode((m) => (m === 'dark' ? 'light' : 'dark'));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [loadAll]);
 
   async function handleLoginSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -423,6 +451,8 @@ export default function App() {
     { id: 'portal', label: 'Portal', icon: <LayoutGrid className="h-5 w-5" /> },
     { id: 'scanner', label: 'Scanner', icon: <Radar className="h-5 w-5" /> },
     { id: 'discovery', label: 'Discovery', icon: <Compass className="h-5 w-5" /> },
+    { id: 'devices', label: 'Geräte', icon: <Cpu className="h-5 w-5" /> },
+    { id: 'tools', label: 'Tools', icon: <Wrench className="h-5 w-5" /> },
     { id: 'admin', label: 'Admin', icon: <Settings className="h-5 w-5" /> },
   ];
 
@@ -442,6 +472,14 @@ export default function App() {
     discovery: {
       title: 'Host-Discovery',
       summary: `${discoveryHosts.filter((h) => h.responded).length} aktive Hosts · Bereich ${discoveryStatus.range_text}`,
+    },
+    devices: {
+      title: 'Geräte',
+      summary: 'Online-Monitor · Typen und Labels · Verlauf · Alarme',
+    },
+    tools: {
+      title: 'Werkzeuge',
+      summary: 'DNS · Subnetz · Ping · Export · Metriken',
     },
     admin: {
       title: 'Administration',
@@ -494,8 +532,8 @@ export default function App() {
             hAI.LANPortal
           </button>
 
-          {/* Zone 2: 4 einzeilige Nav-Links (Desktop) */}
-          <nav className="hidden items-center gap-8 md:flex" aria-label="Hauptnavigation">
+          {/* Zone 2: einzeilige Nav-Links (Desktop) */}
+          <nav className="hidden items-center gap-6 md:flex" aria-label="Hauptnavigation">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -576,6 +614,8 @@ export default function App() {
           </div>
         )}
 
+        {(activeTab === 'scanner' || activeTab === 'discovery' || activeTab === 'devices') && <EnvBanner />}
+
         {/* Aktive Ansicht */}
         {activeTab === 'portal' && (
           <PortalView
@@ -601,19 +641,23 @@ export default function App() {
         )}
 
         {activeTab === 'scanner' && (
-          <ScannerView
-            services={services}
-            scans={scans}
-            scanStatus={scanStatus}
-            settings={settings}
-            prefillHost={prefillScanHost}
-            onConsumePrefill={() => setPrefillScanHost(null)}
-            onStartScan={handleStartScan}
-            onStopScan={handleStopScan}
-            onPromoteService={handlePromoteFromScanner}
-            onSaveHostMeta={handleSaveHostMeta}
-            onExportCsv={handleExportCsv}
-          />
+          <>
+            <ProfilesPanel running={scanStatus.running} onStart={handleStartScan} />
+            <ScanEta status={scanStatus} scans={scans} />
+            <ScannerView
+              services={services}
+              scans={scans}
+              scanStatus={scanStatus}
+              settings={settings}
+              prefillHost={prefillScanHost}
+              onConsumePrefill={() => setPrefillScanHost(null)}
+              onStartScan={handleStartScan}
+              onStopScan={handleStopScan}
+              onPromoteService={handlePromoteFromScanner}
+              onSaveHostMeta={handleSaveHostMeta}
+              onExportCsv={handleExportCsv}
+            />
+          </>
         )}
 
         {activeTab === 'discovery' && (
@@ -625,6 +669,10 @@ export default function App() {
             onJumpToPortscan={jumpToScanHost}
           />
         )}
+
+        {activeTab === 'devices' && <DevicesView />}
+
+        {activeTab === 'tools' && <ToolsView />}
 
         {activeTab === 'admin' && (
           <AdminView
@@ -656,7 +704,7 @@ export default function App() {
         className="fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--border)] backdrop-blur-xl pb-safe md:hidden"
         style={{ backgroundColor: 'var(--header-bg)' }}
       >
-        <div className="grid h-14 grid-cols-4 items-center">
+        <div className="grid h-14 grid-cols-6 items-center">
           {NAV_ITEMS.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -665,7 +713,7 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveTab(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
                   active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
                 }`}
               >
