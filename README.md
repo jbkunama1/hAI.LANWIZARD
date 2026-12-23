@@ -28,11 +28,10 @@ Beim ersten Start werden bekannte Demo-Daten einmalig entfernt. Echte Scan-Ergeb
 
 ```bash
 cp .env.example .env
-docker network create highfishnetwork || true
 docker compose up -d --build
 ```
 
-Aufruf: `http://<host>:3088/` (Port über `LANPORTAL_PORT`, ersatzweise `LANSCAN_PORT`).
+Aufruf: `http://<host>:3088/` (Port über `LANPORTAL_PORT`, ersatzweise `LANSCAN_PORT`). Die Compose-Dateien nutzen das Host-Netzwerk, siehe unten.
 
 Für Portainer liegt [`compose.portainer.yaml`](compose.portainer.yaml) bereit (Image aus GHCR). Der Workflow unter `.github/workflows` baut bei jedem Push, prüft Lint, Build und einen Container-Smoke-Test und veröffentlicht ein Multi-Arch-Image (`amd64`, `arm64`).
 
@@ -42,7 +41,7 @@ Für Portainer liegt [`compose.portainer.yaml`](compose.portainer.yaml) bereit (
 
 | Variable | Standard | Beschreibung |
 | :--- | :--- | :--- |
-| `LANPORTAL_PORT` | `3088` | Externer Port (Container intern `3000`). Fällt auf `LANSCAN_PORT` zurück. |
+| `LANPORTAL_PORT` | `3088` | Port der App auf dem Host (im Host-Netzwerk lauscht die App direkt darauf). Fällt auf `LANSCAN_PORT` zurück. |
 | `ADMIN_PASSWORD` | leer | Passwort für die Oberfläche. Leer bedeutet: kein Login, die App warnt im Log. Nur über Umgebungsvariable, nicht in der Oberfläche änderbar. |
 | `ALLOWED_NETWORKS` | `192.168.178.0/24` | Erlaubte Zielnetze (CIDR, kommagetrennt). Gilt für Scans, Monitor und alle Werkzeuge. |
 | `TRUSTED_HOSTS` | leer | Optionale Host-Header-Allowlist. |
@@ -59,10 +58,10 @@ Monitor-Intervall, Verlaufsdauer und Prüf-Ports stellst du im Tab Geräte ein. 
 
 ## Netzwerkmodus und Rechte
 
-- **Bridge-Netz (Standard in `docker-compose.yml`)**: Der Container sieht nur Docker-Netze. Scans erreichen das LAN über Routing, aber ARP, MAC-Adressen und Hersteller fehlen. Die Oberfläche zeigt dann einen Umgebungs-Hinweis.
-- **Echtes LAN sehen**: `network_mode: host` verwenden (dann `ports` und `networks` entfernen) oder ein macvlan-Netz einrichten.
-- **Traceroute** (UDP) braucht keine Zusatzrechte.
-- **ICMP-Ping** braucht das Programm `ping` (im Image enthalten) und je nach Host das Recht `NET_RAW`. Die Compose-Datei setzt `cap_drop: [ALL]`. Wenn ICMP-Ping scheitert, `cap_add: [NET_RAW]` ergänzen. Der TCP-Ping funktioniert immer.
+- **Host-Netzwerk (Standard)**: Beide Compose-Dateien setzen `network_mode: host`. Der Container sieht dadurch das echte LAN des Docker-Hosts (ARP, MAC-Adressen, Hersteller). Die App lauscht direkt auf dem Host-Port `LANPORTAL_PORT`. Es gibt keine Port-Weiterleitung und kein Netz `highfishnetwork` mehr. Andere Container, etwa ein Reverse Proxy, erreichen die App über die Host-IP und den Port. Gilt für Linux-Hosts. Docker Desktop (Windows, macOS) liefert im Host-Modus nicht das echte LAN.
+- **Folge**: Der Port ist auf allen Schnittstellen des Hosts offen. `ADMIN_PASSWORD` setzen und den Port per Firewall auf das LAN beschränken.
+- **Zurück zum Bridge-Netz**: `network_mode: host` entfernen, `ports: ["3088:3000"]` und `PORT: 3000` eintragen und das gewünschte Netz unter `networks` angeben. Danach zeigt die Oberfläche wieder den Umgebungs-Hinweis, weil ARP, MAC und Hersteller fehlen.
+- **Rechte**: Die Compose-Dateien setzen `cap_drop: [ALL]` und ergänzen `NET_RAW`. Traceroute (UDP) und TCP-Ping brauchen keine Zusatzrechte. ICMP-Ping ist nicht getestet: Der Container läuft ohne Root und mit `no-new-privileges`, deshalb kann `ping` trotz `NET_RAW` scheitern. Der TCP-Ping bleibt der verlässliche Weg.
 
 ---
 
@@ -94,7 +93,7 @@ npm run lint     # tsc --noEmit
 npm run build    # Frontend nach dist/
 ```
 
-Das Server-Bundle entsteht im Dockerfile mit esbuild (`server.ts` zieht `integrations.ts`, `extras.ts` und `guards.ts` hinein). Neue Dateien im Projektroot müssen im Dockerfile in der `COPY`-Zeile des Builders stehen.
+Das Server-Bundle entsteht im Dockerfile mit esbuild (`server.ts` zieht `integrations.ts`, `extras.ts` und `guards.ts` hinein). Neue Dateien im Projektroot müssen im Dockerfile in der `COPY`-Zeile des Builders stehen. Der Healthcheck im Image folgt der Variable `PORT`.
 
 ---
 
@@ -112,7 +111,7 @@ Das Server-Bundle entsteht im Dockerfile mit esbuild (`server.ts` zieht `integra
 
 ## Stand und Grenzen
 
-Stand: 23.12.2026. Der Code wurde nicht in einer echten Umgebung getestet. Offen sind: Lauf von CI und Container-Start, MCP-Handshake mit einem echten Client, Telegram-Kommunikation, Monitor im echten LAN.
+Stand: 23.12.2026. Der Code wurde nicht in einer echten Umgebung getestet. Offen sind: Lauf von CI und Container-Start, MCP-Handshake mit einem echten Client, Telegram-Kommunikation, Monitor im echten LAN, ICMP-Ping.
 
 Nicht umgesetzt: Sperre nach Fehlversuchen beim Login, Notizen pro Gerät, globale Zeitleiste, Tailscale-Peers, InfluxDB-Export, Befehlspalette, vollständige Hersteller-Datenbank (OUI).
 

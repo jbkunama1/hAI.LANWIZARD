@@ -37,22 +37,25 @@ Datenbank: `/data/lanportal.db`. Tabellen aus `extras.ts`: `devices`, `host_even
 - Alle Ziele laufen durch `ipAllowed`.
 - Der Monitor pausiert, solange ein Scan läuft, und legt den Bestand beim ersten Lauf ohne Alarme an.
 - Die kleine Hersteller-Tabelle ist nur ein Hinweis, keine vollständige OUI-Datenbank.
+- Beide Compose-Dateien nutzen `network_mode: host` und `cap_add: [NET_RAW]`, damit ARP, MAC und Hersteller funktionieren. Der Port kommt aus `PORT` (= `LANPORTAL_PORT`, Standard 3088). Ein Rollback auf Bridge ist im README beschrieben.
 
 ## Stolpersteine
 
 - Jede neue Datei im Projektroot muss im Dockerfile (Builder-Stufe, `COPY`-Zeile) stehen. `extras.ts` fehlte dort einmal, der Build scheiterte.
 - `npm run build` ist nur `vite build` ohne Typprüfung. CI führt `npm run lint` (`tsc --noEmit`) aus. Typfehler zeigen sich dort, nicht im Container-Build. Beispiel: `await` in einem synchronen Callback in `ToolsView.tsx`.
 - Der Connector überträgt Dateien nur komplett. Große Dateien gezielt vermeiden oder neue Dateien anlegen, statt bestehende umzuschreiben.
-- `docker-compose.yml` nutzt ein Bridge-Netz und `cap_drop: [ALL]`. Dadurch fehlen im Container ARP, MAC und Hersteller, und ICMP-Ping kann ohne `NET_RAW` scheitern. Echtes LAN braucht `network_mode: host`. Ob der Besitzer Host-Modus nutzt, ist unbekannt.
-- Portainer baut den Stand, den es aus Git zieht. Nach Pushes neu aus Git ziehen.
+- Im Host-Netzwerk hängt der Container nicht mehr an `highfishnetwork`. Andere Container erreichen ihn über Host-IP und Port. Der Port ist auf allen Host-Schnittstellen offen.
+- Der Healthcheck im Dockerfile nutzt `process.env.PORT`. Wer `PORT` ändert, muss nichts weiter anpassen. Der CI-Smoke-Test startet das Image allein mit Port 3000 und ist von der Compose-Datei unabhängig.
+- ICMP-Ping ist trotz `NET_RAW` unsicher (Nicht-Root, `no-new-privileges`). Nicht als funktionierend melden, bis es getestet ist.
+- Portainer baut den Stand, den es aus Git zieht. Nach Pushes neu aus Git ziehen. Ein Wechsel des Netzwerkmodus braucht ein neu erstelltes Container-Objekt.
 
 ## Stand 23.12.2026
 
-Umgesetzt: MCP und Telegram, Scanner-Ansichten mit Archiv, ungekürzte Portbereiche, einmalige Demo-Bereinigung, Portal-Ansichten, Geräteliste, Online-Monitor mit Verlauf und Telegram-Alarmen, Scan-Profile, Zeitschätzung, Umgebungs-Banner, DNS, Subnetz, TCP-Ping, ICMP-Ping, Traceroute, `/metrics`, JSON- und CSV-Export, Tastenkürzel.
+Umgesetzt: MCP und Telegram, Scanner-Ansichten mit Archiv, ungekürzte Portbereiche, einmalige Demo-Bereinigung, Portal-Ansichten, Geräteliste, Online-Monitor mit Verlauf und Telegram-Alarmen, Scan-Profile, Zeitschätzung, Umgebungs-Banner, DNS, Subnetz, TCP-Ping, ICMP-Ping, Traceroute, `/metrics`, JSON- und CSV-Export, Tastenkürzel, Host-Netzwerk in den Compose-Dateien.
 
-Letzte bekannte Commits: `8396c91` (Backend-Erweiterungen), `0f343df` (Oberfläche), `6a3b00c` (Traceroute, Dockerfile-Fix), `640da05` (Fix `await` in `ToolsView.tsx`).
+Letzte bekannte Commits: `8396c91` (Backend-Erweiterungen), `0f343df` (Oberfläche), `6a3b00c` (Traceroute, Dockerfile-Fix), `640da05` (Fix `await` in `ToolsView.tsx`), `af019e1` (Doku), `ffeb6fb` (Host-Netzwerk, NET_RAW, Healthcheck).
 
-Nicht bestätigt: Ergebnis der CI nach `640da05`, Container-Start, MCP-Handshake mit echtem Client, Telegram, Monitor im echten LAN.
+Nicht bestätigt: Ergebnis der CI nach `640da05`, Container-Start, MCP-Handshake mit echtem Client, Telegram, Monitor im echten LAN, ICMP-Ping.
 
 Nicht umgesetzt: Login-Sperre nach Fehlversuchen (Vorschlag war 5 Fehlversuche, 15 Minuten), Notizen pro Gerät, globale Zeitleiste, Tailscale-Peers, InfluxDB-Export, Befehlspalette, mehrere Netze als eigene Ansicht, vollständige OUI-Datenbank.
 
@@ -60,5 +63,5 @@ Nicht umgesetzt: Login-Sperre nach Fehlversuchen (Vorschlag war 5 Fehlversuche, 
 
 - `ALLOWED_NETWORKS` wird erzwungen, Standard `192.168.178.0/24`.
 - `LANPORTAL_PORT` fällt auf `LANSCAN_PORT` zurück, Standard `3088`.
-- Telegram-Tagesbericht: Standard 08:00 `Europe/Berlin`, bei verspätetem Start sofort. Der Besitzer hat zeitweise 21:00 gewünscht.
+- Telegram-Tagesbericht: Standard in der Compose-Datei 08:00 `Europe/Berlin`, bei verspätetem Start sofort. `.env.example` nennt 21:00.
 - `MCP_TOKEN` schützt MCP, Bot-Zugriffe und `/metrics`.
