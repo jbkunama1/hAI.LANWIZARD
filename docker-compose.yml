@@ -1,4 +1,7 @@
-# Single-Container Docker Compose für hAI.LANPortal (Standalone Web-App aus diesem Repo)
+# Single-Container Docker Compose für hAI.LANWIZARD (Standalone Web-App aus diesem Repo)
+# Host-Netzwerk: Der Container sieht das echte LAN (ARP, MAC-Adressen, Hersteller).
+# Der Port ergibt sich aus LANPORTAL_PORT (Standard 3088). Es gibt keine Port-Weiterleitung.
+# Zurück zum Bridge-Netz: siehe README, Abschnitt "Netzwerkmodus und Rechte".
 # Hinweis: Für die direkte Flask-Integration in dein bestehendes hAI.LANSCAN-Repository
 # siehe docker-integration/docker-compose.yml (nutzt dort direkt dein hai-lanscan-data Volume).
 
@@ -7,11 +10,10 @@ services:
     build: .
     container_name: hai-lanportal
     restart: unless-stopped
-    ports:
-      - "${LANPORTAL_PORT:-${LANSCAN_PORT:-3088}}:3000"
+    network_mode: host
     environment:
       NODE_ENV: production
-      PORT: 3000
+      PORT: ${LANPORTAL_PORT:-${LANSCAN_PORT:-3088}}
       LANPORTAL_DB: /data/lanportal.db
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ALLOWED_NETWORKS: ${ALLOWED_NETWORKS:-192.168.178.0/24}
@@ -23,10 +25,10 @@ services:
       TELEGRAM_TIMEZONE: ${TELEGRAM_TIMEZONE:-Europe/Berlin}
     volumes:
       - lanportal-data:/data
-    networks:
-      - highfishnetwork
     cap_drop:
       - ALL
+    cap_add:
+      - NET_RAW
     security_opt:
       - "no-new-privileges:true"
     stop_grace_period: 15s
@@ -34,8 +36,3 @@ services:
 volumes:
   lanportal-data:
     name: hai-lanportal-data
-
-networks:
-  highfishnetwork:
-    external: true
-    name: highfishnetwork
