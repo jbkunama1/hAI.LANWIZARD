@@ -20,15 +20,17 @@ import { extractHostPort, formatRelativeDe, safeHref } from '../lib/api';
 import type { PortalCard, PortalGroup, PortalStateResponse, PortalSuggestion } from '../types';
 import { ServiceIcon } from './ServiceIcon';
 
-export type PortalViewMode = 'cards' | 'tiles' | 'list' | 'bento';
+export type PortalViewMode = 'cards' | 'grid' | 'tiles' | 'list' | 'compact' | 'detail' | 'bento';
 
 const VIEW_MODE_STORAGE_KEY = 'lanportal-view-mode';
+
+const ALL_VIEW_MODES: PortalViewMode[] = ['cards', 'grid', 'tiles', 'list', 'compact', 'detail', 'bento'];
 
 function loadSavedViewMode(): PortalViewMode {
   try {
     const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
-    if (saved === 'cards' || saved === 'tiles' || saved === 'list' || saved === 'bento') {
-      return saved;
+    if (saved && (ALL_VIEW_MODES as string[]).includes(saved)) {
+      return saved as PortalViewMode;
     }
   } catch {
     // ignore storage errors
@@ -51,11 +53,14 @@ interface PortalViewProps {
   onJumpToScanner: () => void;
 }
 
-const VIEW_OPTIONS: Array<{ id: PortalViewMode; label: string; shortLabel: string }> = [
-  { id: 'cards', label: 'Karten', shortLabel: 'Karten' },
-  { id: 'tiles', label: 'App-Kacheln', shortLabel: 'Kacheln' },
-  { id: 'list', label: 'Liste', shortLabel: 'Liste' },
-  { id: 'bento', label: 'Bento-Fokus', shortLabel: 'Bento' },
+const VIEW_OPTIONS: Array<{ id: PortalViewMode; label: string; shortLabel: string; hint: string }> = [
+  { id: 'cards', label: 'Karten', shortLabel: 'Karten', hint: 'Große Karten, bis 4 Spalten' },
+  { id: 'grid', label: 'Grid', shortLabel: 'Grid', hint: 'Karten im 3-Spalten-Raster' },
+  { id: 'tiles', label: 'App-Kacheln', shortLabel: 'Kacheln', hint: 'Launcher-Kacheln' },
+  { id: 'list', label: 'Liste', shortLabel: 'Liste', hint: 'Zeilen mit Details' },
+  { id: 'compact', label: 'Kompakt', shortLabel: 'Kompakt', hint: 'Dichte Einzeiler im Raster' },
+  { id: 'detail', label: '3 Zeilen', shortLabel: '3 Zeilen', hint: 'Titel, Beschreibung und Adresse je Eintrag' },
+  { id: 'bento', label: 'Bento-Fokus', shortLabel: 'Bento', hint: 'Favoriten groß hervorgehoben' },
 ];
 
 export function PortalView({
@@ -165,6 +170,8 @@ export function PortalView({
         return <List className="h-4 w-4" />;
       case 'bento':
         return <LayoutPanelTop className="h-4 w-4" />;
+      default:
+        return null;
     }
   }
 
@@ -384,6 +391,109 @@ export function PortalView({
     );
   }
 
+  // 3b. Kompakt: dichte Einzeiler im Raster
+  function renderCompactCard(card: PortalCard) {
+    return (
+      <div
+        key={card.id}
+        className="surface-card group flex items-center justify-between gap-2 rounded-xl px-3 py-2 transition-colors hover:bg-[var(--surface-hover)]"
+      >
+        <a
+          href={safeHref(card.url)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex min-w-0 flex-1 items-center gap-2.5"
+        >
+          <span className="icon-tile flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--accent)]">
+            <ServiceIcon name={card.icon} className="h-4 w-4" />
+          </span>
+          <span className="truncate text-sm font-semibold text-[var(--text)] group-hover:text-[var(--accent)]">
+            {card.title}
+          </span>
+          <span className="font-mono-tabular hidden truncate text-[11px] text-[var(--text-muted)] sm:inline">
+            {getCardMetaLine(card, true)}
+          </span>
+        </a>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => onTogglePin(card)}
+            aria-label={card.is_pinned ? `${card.title} lösen` : `${card.title} anpinnen`}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+              card.is_pinned
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'text-[var(--text-muted)] hover:bg-[var(--bg)] hover:text-[var(--text)]'
+            }`}
+          >
+            <Pin className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onEditCard(card)}
+            aria-label={`${card.title} bearbeiten`}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg)] hover:text-[var(--text)]"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 3c. Drei Zeilen je Eintrag: Titel, Beschreibung, Adresse mit Status
+  function renderDetailCard(card: PortalCard) {
+    return (
+      <article
+        key={card.id}
+        className="surface-card group flex items-start justify-between gap-3 rounded-2xl p-4 transition-colors hover:bg-[var(--surface-hover)]"
+      >
+        <a
+          href={safeHref(card.url)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex min-w-0 flex-1 items-start gap-3"
+        >
+          <span className="icon-tile flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--accent)]">
+            <ServiceIcon name={card.icon} className="h-4 w-4" />
+          </span>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <p className="truncate text-sm font-semibold text-[var(--text)] group-hover:text-[var(--accent)]">
+              {card.title}
+            </p>
+            <p className="truncate text-xs text-[var(--text-muted)]">
+              {card.subtitle || card.notes || card.url}
+            </p>
+            <p className="font-mono-tabular truncate text-[11px] text-[var(--text-muted)]/85">
+              {getCardMetaLine(card)}
+            </p>
+          </div>
+        </a>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => onTogglePin(card)}
+            aria-label={card.is_pinned ? `${card.title} lösen` : `${card.title} anpinnen`}
+            className={`flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
+              card.is_pinned
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'text-[var(--text-muted)] hover:bg-[var(--bg)] hover:text-[var(--text)]'
+            }`}
+          >
+            <Pin className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onEditCard(card)}
+            aria-label={`${card.title} bearbeiten`}
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-muted)] transition-colors hover:bg-[var(--bg)] hover:text-[var(--text)]"
+          >
+            <Pencil className="h-4 w-4" />
+          </button>
+        </div>
+      </article>
+    );
+  }
+
   // 4. Bento-Fokus Ansicht (Favoriten prominent hervorgehoben, übrige kompakt drumherum)
   function renderBentoGrid(items: PortalCard[]) {
     return (
@@ -507,6 +617,27 @@ export function PortalView({
       return (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
           {items.map(renderTileCard)}
+        </div>
+      );
+    }
+    if (viewMode === 'grid') {
+      return (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {items.map(renderStandardCard)}
+        </div>
+      );
+    }
+    if (viewMode === 'compact') {
+      return (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {items.map(renderCompactCard)}
+        </div>
+      );
+    }
+    if (viewMode === 'detail') {
+      return (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {items.map(renderDetailCard)}
         </div>
       );
     }
@@ -727,9 +858,9 @@ export function PortalView({
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            {/* 4 auswählbare Ansichten */}
+            {/* 7 auswählbare Ansichten */}
             <div
-              className="surface-card grid flex-1 grid-cols-4 rounded-2xl p-1 lg:flex lg:flex-none"
+              className="surface-card flex flex-1 flex-wrap rounded-2xl p-1 lg:flex-none"
               role="radiogroup"
               aria-label="Ansicht wählen"
             >
@@ -742,7 +873,7 @@ export function PortalView({
                     role="radio"
                     aria-checked={active}
                     onClick={() => setViewMode(opt.id)}
-                    title={`Ansicht: ${opt.label}`}
+                    title={`${opt.label}: ${opt.hint}`}
                     className={`inline-flex h-10 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-all duration-150 whitespace-nowrap sm:px-3.5 ${
                       active
                         ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
@@ -750,7 +881,7 @@ export function PortalView({
                     }`}
                   >
                     {renderViewIcon(opt.id)}
-                    <span className="hidden xs:inline sm:inline">{opt.shortLabel}</span>
+                    <span>{opt.shortLabel}</span>
                   </button>
                 );
               })}
