@@ -1,30 +1,72 @@
-# hAI.LANWIZARD
+# 🧙 hAI.LANWIZARD
 
-Ein Container, eine Oberfläche: LAN-Kartenportal, Port-Scanner (aus hAI.LANSCAN), Host-Discovery, Geräteüberwachung mit Verlauf, Netzwerk-Werkzeuge, MCP-Server und Telegram-Bot. Technik: React (Vite) + Express + SQLite, Node 22.
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/highfish)
+
+[![GHCR Build](https://img.shields.io/github/actions/workflow/status/jbkunama1/hAI.LANWIZARD/docker-ghcr.yml?branch=main&label=GHCR%20Build&logo=github&style=flat-square)](https://github.com/jbkunama1/hAI.LANWIZARD/actions/workflows/docker-ghcr.yml)
+[![GHCR](https://img.shields.io/badge/GHCR-ghcr.io%2Fjbkunama1%2Fhai.lanwizard-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/jbkunama1/hAI.LANWIZARD/pkgs/container/hai.lanwizard)
+[![GitHub Stars](https://img.shields.io/github/stars/jbkunama1/hAI.LANWIZARD?style=flat-square&logo=github)](https://github.com/jbkunama1/hAI.LANWIZARD/stargazers)
+[![GitHub Issues](https://img.shields.io/github/issues/jbkunama1/hAI.LANWIZARD?style=flat-square)](https://github.com/jbkunama1/hAI.LANWIZARD/issues)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](#-lizenz)
+
+![Node.js](https://img.shields.io/badge/Node.js-22-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![React](https://img.shields.io/badge/React-Vite-61DAFB?style=flat-square&logo=react&logoColor=black)
+![Express](https://img.shields.io/badge/Express-000000?style=flat-square&logo=express&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
+![Portainer](https://img.shields.io/badge/Portainer-Stack-13BEF9?style=flat-square&logo=portainer&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-16%20Tools-8A2BE2?style=flat-square)
+![Telegram](https://img.shields.io/badge/Telegram-Bot-26A5E4?style=flat-square&logo=telegram&logoColor=white)
+![Prometheus](https://img.shields.io/badge/Prometheus-%2Fmetrics-E6522C?style=flat-square&logo=prometheus&logoColor=white)
+![Themes](https://img.shields.io/badge/Themes-4%20Paletten%20%C3%97%20Hell%2FDunkel-8bb5ff?style=flat-square)
+![Platforms](https://img.shields.io/badge/Platforms-amd64%20%7C%20arm64-555555?style=flat-square)
+
+> **Ein Container, eine Oberfläche:** LAN-Kartenportal, Port-Scanner (aus [hAI.LANSCAN](https://github.com/jbkunama1/hAI.LANSCAN)), Host-Discovery, Geräteüberwachung mit Verlauf, Netzwerk-Werkzeuge, MCP-Server und Telegram-Bot.
 
 Hinweis: Der Repository-Name und der Seitenkopf der Oberfläche heißen teilweise noch hAI.LANPortal.
 
 ---
 
-## Funktionen
+## ✨ Funktionen
 
-| Bereich | Inhalt |
-| :--- | :--- |
-| Portal | Gruppierte Dienst-Karten in sieben Ansichten (Karten, Grid, Kacheln, Liste, Kompakt, 3 Zeilen, Bento), Favoriten, Suche, Icons, Notizen, JSON-Backup und Restore. Neue Scan-Funde erscheinen als Vorschläge und lassen sich mit einem Klick übernehmen oder ignorieren. |
-| Scanner | TCP- und HTTP(S)-Scan, Portbereiche werden nie gekürzt, Archiv nicht mehr erreichbarer Dienste, CSV-Export. Scan-Profile (Name, Ziel, Ports), Laufzeit und Restzeitschätzung während eines Scans. |
-| Discovery | Host-Erkennung per TCP-Probe und ARP. |
-| Geräte | Bestand mit Typ, Label, „bekannt“ und „Alarm“. Online-Monitor (Standard alle 120 s) mit Verlauf (Standard 168 h), MAC und Hersteller-Hinweis (kleine eingebaute Tabelle). Ansicht als Tabelle oder Karten. |
-| Werkzeuge | DNS-Lookup, Subnetz-Rechner, TCP-Ping, ICMP-Ping, Traceroute, Export als CSV und JSON. |
-| MCP | 16 Tools über `/mcp`, siehe [INTEGRATIONS.md](INTEGRATIONS.md). |
-| Telegram | Menü, Tagesbericht, Alarme (neues Gerät, Gerät offline oder wieder online), Befehle für Scan, Geräte, Verlauf, Ping, Traceroute. |
-| Metriken | Prometheus-Endpunkt `/metrics` (Gauges für Hosts, Dienste, letzten Monitor-Lauf). |
-| Oberfläche | Vier Paletten (Ocean, Forest, Sunset, Violet) in Dunkel und Hell, mobile Navigation. Tastenkürzel: `/` Suche, `R` Neuladen, `T` Theme. |
+| | Bereich | Inhalt |
+| :-: | :--- | :--- |
+| 🗂️ | **Portal** | Gruppierte Dienst-Karten in sieben Ansichten (Karten, Grid, Kacheln, Liste, Kompakt, 3 Zeilen, Bento), Favoriten, Suche, Icons, Notizen, JSON-Backup und Restore. Neue Scan-Funde erscheinen als Vorschläge und lassen sich mit einem Klick übernehmen oder ignorieren. |
+| 🔍 | **Scanner** | TCP- und HTTP(S)-Scan, Portbereiche werden nie gekürzt, Archiv nicht mehr erreichbarer Dienste, CSV-Export. Scan-Profile (Name, Ziel, Ports), Laufzeit und Restzeitschätzung während eines Scans. |
+| 📡 | **Discovery** | Host-Erkennung per TCP-Probe und ARP. |
+| 🖥️ | **Geräte** | Bestand mit Typ, Label, „bekannt“ und „Alarm“. Online-Monitor (Standard alle 120 s) mit Verlauf (Standard 168 h), MAC und Hersteller-Hinweis (kleine eingebaute Tabelle). Ansicht als Tabelle oder Karten. |
+| 🧰 | **Werkzeuge** | DNS-Lookup, Subnetz-Rechner, TCP-Ping, ICMP-Ping, Traceroute, Export als CSV und JSON. |
+| 🤖 | **MCP** | 16 Tools über `/mcp`, siehe [INTEGRATIONS.md](INTEGRATIONS.md). |
+| 💬 | **Telegram** | Menü, Tagesbericht, Alarme (neues Gerät, Gerät offline oder wieder online), Befehle für Scan, Geräte, Verlauf, Ping, Traceroute. |
+| 📊 | **Metriken** | Prometheus-Endpunkt `/metrics` (Gauges für Hosts, Dienste, letzten Monitor-Lauf). |
+| 🎨 | **Oberfläche** | Vier Paletten (Ocean, Forest, Sunset, Violet) in Dunkel und Hell, mobile Navigation. Tastenkürzel: `/` Suche, `R` Neuladen, `T` Theme. |
 
 Beim ersten Start werden bekannte Demo-Daten einmalig entfernt. Echte Scan-Ergebnisse bleiben erhalten.
 
 ---
 
-## Schnellstart (fertiges Image)
+## 🧩 Architektur
+
+```mermaid
+flowchart LR
+    Browser[🌐 Browser / Mobile] -->|HTTP| App
+    Client[🤖 MCP-Client] -->|/mcp + Bearer| App
+    Prom[📊 Prometheus] -->|/metrics| App
+    TG[💬 Telegram] <-->|Long Polling| App
+    subgraph Container[🐳 hai-lanportal]
+        App[Express + React/Vite]
+        Ext[extras.ts<br/>Monitor, Werkzeuge]
+        DB[(SQLite<br/>/data/lanportal.db)]
+        App --- Ext
+        App --- DB
+        Ext --- DB
+    end
+    App -->|TCP, ARP, Ping, Traceroute| LAN[🏠 LAN<br/>ALLOWED_NETWORKS]
+```
+
+---
+
+## 🚀 Schnellstart (fertiges Image)
 
 `docker-compose.yml` zieht das Image `ghcr.io/jbkunama1/hai.lanwizard` (Standard-Tag `latest`) und baut nichts lokal.
 
@@ -37,13 +79,29 @@ docker compose up -d
 
 Aufruf: `http://<host>:3088/` (Port über `LANPORTAL_PORT`, ersatzweise `LANSCAN_PORT`).
 
-In Portainer legst du den Stack mit dem Inhalt von `docker-compose.yml` an (Web-Editor oder Git) und aktualisierst ihn mit „Re-pull image and redeploy“. Ist das GHCR-Paket privat, hinterlegst du unter Registries `ghcr.io` mit einem GitHub-Token (`read:packages`).
+### Portainer
 
-Das Image baut der Workflow unter `.github/workflows` bei jedem Push. Er prüft Lint, Build und einen Container-Smoke-Test und veröffentlicht danach ein Multi-Arch-Image (`amd64`, `arm64`). Tags: `latest` (Stand von `main`), `main` und `sha-<kurz>` für feste Stände. Über `LANPORTAL_VERSION` lässt sich ein Tag festlegen, zum Beispiel für ein Rollback.
+1. Stack mit dem Inhalt von `docker-compose.yml` anlegen (Web-Editor oder Git).
+2. Umgebungsvariablen setzen (siehe unten).
+3. Aktualisieren mit „Re-pull image and redeploy“.
+
+Ist das GHCR-Paket privat, hinterlegst du unter Registries `ghcr.io` mit einem GitHub-Token (`read:packages`).
+
+### Image und Tags
+
+Das Image baut der Workflow unter `.github/workflows` bei jedem Push. Er prüft Lint, Build und einen Container-Smoke-Test und veröffentlicht danach ein Multi-Arch-Image (`amd64`, `arm64`).
+
+| Tag | Bedeutung |
+| :--- | :--- |
+| `latest` | Stand von `main` |
+| `main` | Branch-Stand |
+| `sha-<kurz>` | Fester Stand, zum Beispiel für ein Rollback |
+
+Über `LANPORTAL_VERSION` lässt sich ein Tag festlegen.
 
 ---
 
-## Konfiguration
+## 🔧 Konfiguration
 
 | Variable | Standard | Beschreibung |
 | :--- | :--- | :--- |
@@ -63,7 +121,7 @@ Monitor-Intervall, Verlaufsdauer und Prüf-Ports stellst du im Tab Geräte ein. 
 
 ---
 
-## Netzwerkmodus und Rechte
+## 🌐 Netzwerkmodus und Rechte
 
 - **Bridge-Netz (Standard in `docker-compose.yml`)**: Der Container sieht nur Docker-Netze. Scans erreichen das LAN über Routing, aber ARP, MAC-Adressen und Hersteller fehlen. Die Oberfläche zeigt dann einen Umgebungs-Hinweis.
 - **Echtes LAN sehen (optional, nicht getestet)**: `network_mode: host` verwenden (dann `ports` und `networks` entfernen, `PORT` auf den gewünschten Host-Port setzen) oder ein macvlan-Netz einrichten. Ein erster Versuch mit Host-Modus startete beim Besitzer nicht, die Ursache ist offen.
@@ -72,7 +130,7 @@ Monitor-Intervall, Verlaufsdauer und Prüf-Ports stellst du im Tab Geräte ein. 
 
 ---
 
-## Daten und Backup
+## 💾 Daten und Backup
 
 Alles liegt im Volume `hai-lanportal-data` (`/data`). Sicherung:
 
@@ -85,13 +143,13 @@ docker run --rm \
   alpine:3.21 tar czf /backup/lanportal-data-$(date +%F).tgz -C /data .
 ```
 
-Niemals `docker compose down -v` ausführen: `-v` löscht das Volume.
+> ⚠️ Niemals `docker compose down -v` ausführen: `-v` löscht das Volume.
 
 Tabellen: `services`, `scans`, `observations`, `hosts`, `discovery_*`, `portal_*` sowie neu `devices`, `host_events`, `scan_profiles`. Alle werden additiv angelegt.
 
 ---
 
-## Entwicklung
+## 🛠️ Entwicklung
 
 ```bash
 npm install
@@ -104,9 +162,27 @@ Das Server-Bundle entsteht im Dockerfile mit esbuild (`server.ts` zieht `integra
 
 Lokaler Image-Build ohne GHCR: `docker build -t hai-lanportal:local .` und in `docker-compose.yml` vorübergehend `image` auf diesen Namen setzen.
 
+### 📂 Dateistruktur
+
+```
+hAI.LANWIZARD/
+├── docker-compose.yml        ← Stack, zieht das GHCR-Image
+├── Dockerfile                ← Multi-Stage-Build (Node 22)
+├── server.ts                 ← Express, SQLite, Portal-API, Scan, Auth
+├── integrations.ts           ← MCP-Endpunkt und Telegram-Bot
+├── extras.ts                 ← Geräte, Monitor, Werkzeuge, Metriken
+├── guards.ts                 ← ALLOWED_NETWORKS, TRUSTED_HOSTS
+├── src/                      ← React-Oberfläche (Vite)
+├── docker-integration/       ← Option A: Flask-Weg für hAI.LANSCAN
+├── .github/workflows/        ← Build, Test, GHCR-Push, Secret-Scan
+├── INTEGRATIONS.md           ← MCP und Telegram
+├── AI_MEMORY.md              ← Gedächtnis für KI-Assistenten
+└── README.md
+```
+
 ---
 
-## Sicherheit
+## 🔒 Sicherheit
 
 - Alle SQL-Abfragen nutzen gebundene Parameter.
 - Portal-Karten akzeptieren nur `http://` und `https://`. Gescannte Titel und Namen werden als Text gerendert.
@@ -118,7 +194,7 @@ Lokaler Image-Build ohne GHCR: `docker build -t hai-lanportal:local .` und in `d
 
 ---
 
-## Stand und Grenzen
+## 📋 Stand und Grenzen
 
 Stand: 23.12.2026. Der Code wurde nicht in einer echten Umgebung getestet. Offen sind: Lauf von CI und Container-Start, MCP-Handshake mit einem echten Client, Telegram-Kommunikation, Monitor im echten LAN.
 
@@ -126,12 +202,12 @@ Nicht umgesetzt: Sperre nach Fehlversuchen beim Login, Notizen pro Gerät, globa
 
 ---
 
-## Option A: Integration in ein bestehendes hAI.LANSCAN (Flask)
+## 🧩 Option A: Integration in ein bestehendes hAI.LANSCAN (Flask)
 
 Der Ordner [`docker-integration/`](docker-integration/) enthält Drop-in-Dateien (`portal.py`, `server.py`, Templates, Dockerfile, Compose) für das bestehende Flask-Repository hAI.LANSCAN. Dieser Weg ist unabhängig von der Express-App oben und nutzt das Volume `hai-lanscan-data`. Er unterstützt die Funktionen Geräte, Monitor, Werkzeuge und Traceroute nicht.
 
 ---
 
-## Lizenz
+## 📄 Lizenz
 
 MIT. Basiert auf und erweitert [jbkunama1/hAI.LANSCAN](https://github.com/jbkunama1/hAI.LANSCAN). Es wurde kein Code aus NETworkManager (GPL-3.0) übernommen.
