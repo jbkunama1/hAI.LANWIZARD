@@ -11,6 +11,7 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { registerMcp, startIntegrations } from './integrations';
+import { ipAllowed, trustedHosts, validateGuardsConfig } from './guards';
 
 dotenv.config();
 
@@ -531,6 +532,8 @@ function expandTargets(spec: string): string[] {
   const list = [...out];
   if (list.length === 0) throw new Error('Keine Ziel-IPs.');
   if (!list.every(isPrivateIp)) throw new Error('Ziel liegt außerhalb privater Netze.');
+  const outside = list.find((ip) => !ipAllowed(ip));
+  if (outside) throw new Error(`${outside} außerhalb ALLOWED_NETWORKS`);
   return list;
 }
 
@@ -845,6 +848,8 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   next();
 });
+
+app.use(trustedHosts());
 
 app.get('/healthz', (_req, res) => {
   res.json({ ok: true, service: 'hAI.LANPortal' });
@@ -1307,6 +1312,7 @@ app.post('/api/settings', requireAuthOrToken, (req, res) => {
     const d = req.body || {};
     const prev = loadSettings();
     const targets = validatePrivateTarget(d.targets);
+    expandTargets(targets);
     parsePorts(d.ports);
     const timeout = Number(d.timeout);
     const workers = Number(d.workers);
@@ -1478,6 +1484,8 @@ app.post('/api/admin/purge', requireAuth, (req, res) => {
 // Vite Dev Middleware / Production Static Assets
 // ============================================================================
 async function startServer(): Promise<void> {
+  validateGuardsConfig();
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

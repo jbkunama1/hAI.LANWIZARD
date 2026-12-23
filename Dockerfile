@@ -8,7 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
 COPY package.json ./
 RUN npm install --no-audit --no-fund
 
-COPY index.html tsconfig.json vite.config.ts server.ts integrations.ts ./
+COPY index.html tsconfig.json vite.config.ts server.ts integrations.ts guards.ts ./
 COPY src ./src
 COPY docker-integration ./docker-integration
 

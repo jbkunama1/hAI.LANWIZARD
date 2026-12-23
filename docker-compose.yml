@@ -8,16 +8,19 @@ services:
     container_name: hai-lanportal
     restart: unless-stopped
     ports:
-      - "${LANPORTAL_PORT:-3088}:3000"
+      - "${LANPORTAL_PORT:-${LANSCAN_PORT:-3088}}:3000"
     environment:
       NODE_ENV: production
       PORT: 3000
       LANPORTAL_DB: /data/lanportal.db
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ALLOWED_NETWORKS: ${ALLOWED_NETWORKS:-192.168.178.0/24}
+      TRUSTED_HOSTS: ${TRUSTED_HOSTS:-}
       MCP_TOKEN: ${MCP_TOKEN:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_ADMIN_IDS: ${TELEGRAM_ADMIN_IDS:-}
+      TELEGRAM_REPORT_TIME: ${TELEGRAM_REPORT_TIME:-08:00}
+      TELEGRAM_TIMEZONE: ${TELEGRAM_TIMEZONE:-Europe/Berlin}
     volumes:
       - lanportal-data:/data
     networks:
