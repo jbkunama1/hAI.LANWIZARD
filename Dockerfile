@@ -8,7 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
 COPY package.json ./
 RUN npm install --no-audit --no-fund
 
-COPY index.html tsconfig.json vite.config.ts server.ts integrations.ts guards.ts ./
+COPY index.html tsconfig.json vite.config.ts server.ts integrations.ts extras.ts guards.ts ./
 COPY src ./src
 COPY docker-integration ./docker-integration
 
@@ -19,7 +19,9 @@ RUN npm run build \
 FROM node:22-slim AS runtime
 
 WORKDIR /app
-RUN useradd -u 10001 -m lanportal \
+RUN apt-get update && apt-get install -y --no-install-recommends iputils-ping traceroute \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -u 10001 -m lanportal \
     && mkdir -p /data \
     && chown lanportal:lanportal /data
 

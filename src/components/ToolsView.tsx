@@ -7,6 +7,12 @@ interface Out {
   error?: string;
 }
 
+interface TraceHop {
+  hop: number;
+  address: string;
+  ms: number | null;
+}
+
 const field =
   'h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]';
 const btn =
@@ -41,6 +47,7 @@ export function ToolsView() {
   const [tcpHost, setTcpHost] = useState('');
   const [tcpPort, setTcpPort] = useState('443');
   const [icmpHost, setIcmpHost] = useState('');
+  const [traceHost, setTraceHost] = useState('');
 
   async function run(key: string, fn: () => Promise<unknown>) {
     setBusy(key);
@@ -67,6 +74,33 @@ export function ToolsView() {
       <pre className="font-mono-tabular mt-3 max-h-64 overflow-auto rounded-xl bg-[var(--bg)] p-3 text-xs text-[var(--text-muted)]">
         {JSON.stringify(o.data, null, 2)}
       </pre>
+    );
+  };
+
+  const traceResult = () => {
+    const o = out.trace;
+    if (!o) return null;
+    if (o.error) {
+      return (
+        <p role="alert" className="mt-3 text-xs text-[var(--status-err)]">
+          {o.error}
+        </p>
+      );
+    }
+    const d = o.data as { ip: string; reached: boolean; hops: TraceHop[] };
+    return (
+      <div className="mt-3">
+        <p className="text-xs text-[var(--text-muted)]">
+          Ziel {d.ip}: {d.reached ? 'erreicht' : 'nicht erreicht'}
+        </p>
+        <ol className="font-mono-tabular mt-2 max-h-64 space-y-1 overflow-auto rounded-xl bg-[var(--bg)] p-3 text-xs text-[var(--text-muted)]">
+          {d.hops.map((h) => (
+            <li key={h.hop}>
+              {String(h.hop).padStart(2, ' ')} {h.address || '*'} {h.ms !== null ? `${h.ms} ms` : ''}
+            </li>
+          ))}
+        </ol>
+      </div>
     );
   };
 
@@ -135,6 +169,24 @@ export function ToolsView() {
           <button className={btn} disabled={busy === 'icmp'}>Ping</button>
         </form>
         {result('icmp')}
+      </section>
+
+      <section className="surface-card rounded-2xl p-5 lg:col-span-2">
+        <h2 className="text-sm font-semibold text-[var(--text)]">Traceroute</h2>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">
+          Zeigt den Weg zu einem Ziel in ALLOWED_NETWORKS (bis 15 Hops, kann bis zu einer Minute dauern). Benötigt das Programm traceroute im Container.
+        </p>
+        <form
+          className="mt-3 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run('trace', () => apiRequest('/api/tools/traceroute', { method: 'POST', body: JSON.stringify({ host: traceHost, max_hops: 15 }) }));
+          }}
+        >
+          <input className={field} value={traceHost} onChange={(e) => setTraceHost(e.target.value)} placeholder="IP oder Hostname" required />
+          <button className={btn} disabled={busy === 'trace'}>{busy === 'trace' ? 'Läuft…' : 'Verfolgen'}</button>
+        </form>
+        {traceResult()}
       </section>
 
       <section className="surface-card rounded-2xl p-5 lg:col-span-2">

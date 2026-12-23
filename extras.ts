@@ -372,6 +372,36 @@ async function icmpPing(host: string, count: unknown): Promise<Row> {
   });
 }
 
+interface Hop {
+  hop: number;
+  address: string;
+  ms: number | null;
+}
+
+// UDP-Traceroute ohne Root-Rechte (-n: keine Namensaufloesung, -q 1: eine Probe je Hop, -w 2: 2 s Wartezeit)
+async function traceroute(host: string, maxHops: unknown): Promise<Row> {
+  const ip = await resolveAllowed(host);
+  const limit = clamp(Math.trunc(Number(maxHops) || 15), 1, 30);
+  return new Promise((resolve, reject) => {
+    execFile('traceroute', ['-n', '-q', '1', '-w', '2', '-m', String(limit), ip], { timeout: 90000 }, (err, stdout) => {
+      if (err && (err as NodeJS.ErrnoException).code === 'ENOENT') {
+        reject(new Error('traceroute ist im Container nicht installiert.'));
+        return;
+      }
+      const text = String(stdout || '');
+      const hops: Hop[] = [];
+      for (const line of text.split(NL).slice(1)) {
+        const t = line.trim().split(/ +/);
+        const n = Number(t[0]);
+        if (!Number.isInteger(n) || n < 1) continue;
+        const ms = Number(t[2]);
+        hops.push({ hop: n, address: t[1] && t[1] !== '*' ? t[1] : '', ms: Number.isFinite(ms) ? ms : null });
+      }
+      resolve({ ip, reached: hops.some((h) => h.address === ip), hops, output: text.slice(0, 4000) });
+    });
+  });
+}
+
 function envCheck(): Row {
   const interfaces = Object.entries(os.networkInterfaces()).flatMap(([name, list]) =>
     (list || [])
@@ -466,6 +496,12 @@ export const EXTRA_TOOLS = [
     inputSchema: obj({ host: { type: 'string' }, port: { type: 'integer' }, count: { type: 'integer', minimum: 1, maximum: 10 } }, ['host', 'port']),
     run: async (a: Row): Promise<unknown> => tcpPing(String(a.host ?? ''), a.port, a.count),
   },
+  {
+    name: 'traceroute',
+    description: 'Trace the network path to a host inside ALLOWED_NETWORKS (UDP traceroute, up to 30 hops, can take up to a minute).',
+    inputSchema: obj({ host: { type: 'string' }, max_hops: { type: 'integer', minimum: 1, maximum: 30 } }, ['host']),
+    run: async (a: Row): Promise<unknown> => traceroute(String(a.host ?? ''), a.max_hops),
+  },
 ];
 
 // ---------------------------------------------------------------- Telegram-Befehle
@@ -491,6 +527,15 @@ export async function botExtra(action: string): Promise<string | null> {
     if (!parts[1] || !parts[2]) throw new Error('Syntax');
     const r = await tcpPing(parts[1], parts[2], 4);
     return `🏓 <b>TCP-Ping</b> <code>${esc(r.ip)}:${esc(r.port)}</code>${NL}Antworten: ${r.received}/${r.sent} · Verlust ${r.loss_percent}%${NL}Min/Ø/Max: ${r.min ?? '-'} / ${r.avg ?? '-'} / ${r.max ?? '-'} ms`;
+  }
+  if (cmd === '/trace') {
+    if (!parts[1]) throw new Error('IP fehlt');
+    const r = await traceroute(parts[1], 15);
+    const hops = r.hops as Hop[];
+    return [
+      `🧭 <b>Traceroute</b> <code>${esc(r.ip)}</code>${r.reached ? ' ✅' : ' ⚠️ Ziel nicht erreicht'}`,
+      ...(hops.length ? hops.map((h) => `${h.hop}. ${h.address ? '<code>' + esc(h.address) + '</code>' : '*'}${h.ms !== null ? ' · ' + h.ms + ' ms' : ''}`) : ['Keine Hops erkannt.']),
+    ].join(NL);
   }
   if (cmd === 'env' || cmd === '/env') {
     const e = envCheck();
@@ -631,6 +676,7 @@ export function registerExtras(app: Express): void {
   app.get('/api/tools/subnet', guard, wrap((req) => subnetCalc(String(req.query.cidr || ''))));
   app.post('/api/tools/tcpping', guard, wrap((req) => tcpPing(String(req.body?.host || ''), req.body?.port, req.body?.count)));
   app.post('/api/tools/ping', guard, wrap((req) => icmpPing(String(req.body?.host || ''), req.body?.count)));
+  app.post('/api/tools/traceroute', guard, wrap((req) => traceroute(String(req.body?.host || ''), req.body?.max_hops)));
 
   app.get(
     '/api/export.json',
