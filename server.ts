@@ -18,7 +18,6 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const DB_PATH = path.resolve(__dirname, process.env.LANPORTAL_DB || './data/lanportal.db');
-const DOCKER_BUNDLE_DIR = path.resolve(__dirname, 'docker-integration');
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const db = new Database(DB_PATH);
@@ -98,12 +97,6 @@ db.exec(`
     evidence TEXT NOT NULL,
     probe_port INTEGER,
     PRIMARY KEY(run_id, ip)
-  );
-  CREATE TABLE IF NOT EXISTS credentials(
-    id INTEGER PRIMARY KEY,
-    hash TEXT NOT NULL,
-    salt TEXT NOT NULL,
-    revision INTEGER NOT NULL DEFAULT 1
   );
   CREATE TABLE IF NOT EXISTS portal_groups(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -330,41 +323,28 @@ function purgeDemo(): number {
 }
 
 // ============================================================================
-// Authentication (scrypt + timingSafeEqual + in-memory Bearer tokens)
+// Authentication: Passwort ausschließlich über ADMIN_PASSWORD (ENV)
 // ============================================================================
 const activeTokens = new Map<string, number>(); // token -> expiresAt ms
 const SESSION_TTL_MS = 8 * 3600 * 1000;
 
-function hashPassword(plain: string, salt?: string): { hash: string; salt: string } {
-  const s = salt || crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(plain, s, 64).toString('hex');
-  return { hash: derived, salt: s };
-}
-
 function verifySecret(plain: string, expected: string): boolean {
-  const a = Buffer.from(plain, 'utf8');
-  const b = Buffer.from(expected, 'utf8');
-  if (a.length !== b.length) return false;
+  const a = crypto.createHash('sha256').update(plain, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
   return crypto.timingSafeEqual(a, b);
 }
 
-function isAuthRequired(): { required: boolean; source: 'env' | 'db' | 'none' } {
-  const envPw = (process.env.ADMIN_PASSWORD || '').trim();
-  if (envPw.length > 0) return { required: true, source: 'env' };
-  const row = db.prepare('SELECT id FROM credentials WHERE id = 1').get();
-  if (row) return { required: true, source: 'db' };
-  return { required: false, source: 'none' };
+function adminPassword(): string {
+  return (process.env.ADMIN_PASSWORD || '').trim();
+}
+
+function isAuthRequired(): { required: boolean; source: 'env' | 'none' } {
+  return adminPassword().length > 0 ? { required: true, source: 'env' } : { required: false, source: 'none' };
 }
 
 function checkPassword(plain: string): boolean {
-  const envPw = (process.env.ADMIN_PASSWORD || '').trim();
-  if (envPw.length > 0) {
-    return verifySecret(plain, envPw);
-  }
-  const row = db.prepare('SELECT hash, salt FROM credentials WHERE id = 1').get() as { hash: string; salt: string } | undefined;
-  if (!row) return false;
-  const computed = hashPassword(plain, row.salt).hash;
-  return verifySecret(computed, row.hash);
+  const envPw = adminPassword();
+  return envPw.length > 0 && verifySecret(plain, envPw);
 }
 
 function issueToken(): string {
@@ -869,44 +849,6 @@ app.post('/api/auth/login', (req, res) => {
     res.status(401).json({ error: 'Passwort falsch.' });
     return;
   }
-  res.json({ ok: true, token: issueToken() });
-});
-
-app.post('/api/auth/claim', (req, res) => {
-  const state = isAuthRequired();
-  if (state.required) {
-    res.status(409).json({ error: 'Passwortschutz ist bereits aktiv.' });
-    return;
-  }
-  const password = String(req.body?.password || '');
-  if (password.length < 4 || password.length > 256) {
-    res.status(400).json({ error: 'Passwort muss zwischen 4 und 256 Zeichen lang sein.' });
-    return;
-  }
-  const { hash, salt } = hashPassword(password);
-  db.prepare('INSERT OR REPLACE INTO credentials(id, hash, salt, revision) VALUES(1, ?, ?, 1)').run(hash, salt);
-  res.json({ ok: true, token: issueToken() });
-});
-
-app.post('/api/auth/password', requireAuth, (req, res) => {
-  const current = String(req.body?.current || '');
-  const nextPw = String(req.body?.next || '');
-  const state = isAuthRequired();
-  if (state.source === 'env') {
-    res.status(400).json({ error: 'Passwort wird über ADMIN_PASSWORD (Umgebungsvariable) gesteuert.' });
-    return;
-  }
-  if (state.required && !checkPassword(current)) {
-    res.status(401).json({ error: 'Bisheriges Passwort stimmt nicht.' });
-    return;
-  }
-  if (nextPw.length < 4 || nextPw.length > 256) {
-    res.status(400).json({ error: 'Neues Passwort muss mindestens 4 Zeichen haben.' });
-    return;
-  }
-  const { hash, salt } = hashPassword(nextPw);
-  db.prepare('INSERT OR REPLACE INTO credentials(id, hash, salt, revision) VALUES(1, ?, ?, COALESCE((SELECT revision + 1 FROM credentials WHERE id = 1), 1))').run(hash, salt);
-  activeTokens.clear();
   res.json({ ok: true, token: issueToken() });
 });
 
@@ -1512,30 +1454,6 @@ app.post('/api/admin/purge', requireAuth, (req, res) => {
   }
 });
 
-// ---- Single-Container Flask + Docker Bundle Export (allowlisted read-only) ----
-const BUNDLE_FILES: Array<{ relPath: string; label: string; description: string }> = [
-  { relPath: 'INTEGRATION_README.md', label: 'INTEGRATION_README.md', description: 'Schritt-für-Schritt-Einbauanleitung in dein hAI.LANSCAN-Repo' },
-  { relPath: 'portal.py', label: 'portal.py', description: 'Drop-in Flask & SQLite Plugin (install(app, core) – ohne core.py zu ändern)' },
-  { relPath: 'server.py', label: 'server.py', description: 'Aktualisierter Entrypoint (bindet portal.py neben discovery.py ein)' },
-  { relPath: 'templates/portal.html', label: 'templates/portal.html', description: 'Mobile-first Portal-Startseite (Strict CSP, 8 Themes)' },
-  { relPath: 'static/portal.css', label: 'static/portal.css', description: 'Portal-Stylesheet kompatibel zu allen hAI.LANSCAN-Themes' },
-  { relPath: 'static/portal.js', label: 'static/portal.js', description: 'XSS-sicherer Client (Suche, 1-Klick-Übernahme, Karten-Dialog)' },
-  { relPath: 'Dockerfile', label: 'Dockerfile', description: 'Single-Container Image (Non-Root UID 10001, Gunicorn)' },
-  { relPath: 'docker-compose.yml', label: 'docker-compose.yml', description: 'Docker Compose / Portainer Stack mit hai-lanscan-data & highfishnetwork' },
-];
-
-app.get('/api/export/docker-bundle', requireAuth, (_req, res) => {
-  const files = BUNDLE_FILES.map((entry) => {
-    const resolved = path.resolve(DOCKER_BUNDLE_DIR, entry.relPath);
-    if (!resolved.startsWith(DOCKER_BUNDLE_DIR + path.sep)) {
-      return { ...entry, content: '' };
-    }
-    const content = fs.existsSync(resolved) ? fs.readFileSync(resolved, 'utf8') : '';
-    return { ...entry, content };
-  });
-  res.json({ files });
-});
-
 // ============================================================================
 // Vite Dev Middleware / Production Static Assets
 // ============================================================================
@@ -1553,6 +1471,10 @@ async function startServer(): Promise<void> {
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
+  }
+
+  if (!isAuthRequired().required) {
+    console.warn('WARNUNG: ADMIN_PASSWORD ist nicht gesetzt. Das Portal ist ohne Anmeldung erreichbar.');
   }
 
   app.listen(PORT, '0.0.0.0', () => {
