@@ -1,146 +1,129 @@
-# hAI.LANPortal × hAI.LANSCAN
+# hAI.LANWIZARD
 
-Einheitliches, mobile-freundliches **LAN-Kartenportal** kombiniert mit dem bestehenden **hAI.LANSCAN** Netzwerk-Scanner – ein Projekt, eine Oberfläche, ein Container.
+Ein Container, eine Oberfläche: LAN-Kartenportal, Port-Scanner (aus hAI.LANSCAN), Host-Discovery, Geräteüberwachung mit Verlauf, Netzwerk-Werkzeuge, MCP-Server und Telegram-Bot. Technik: React (Vite) + Express + SQLite, Node 22.
 
----
-
-## Überblick
-
-**hAI.LANPortal** vereint ein klassisches, übersichtliches Homelab-Dashboard mit der bewährten Host-Discovery- und TCP/HTTP(S)-Portscan-Engine von [hAI.LANSCAN](https://github.com/jbkunama1/hAI.LANSCAN):
-
-- **Karten-Dashboard als Startseite (`/`)**: Gruppierte Dienst-Karten, angepinnte Favoriten, Sofortsuche, Kategorie-Filter, eigene Icons & Notizen, JSON-Backup & Restore.
-- **Ein-Klick-Übernahme & Vorschläge**: Neu entdeckte Dienste aus `hAI.LANSCAN` erscheinen automatisch in einer einklappbaren Vorschlagsleiste und lassen sich mit einem Klick als Portal-Karte übernehmen (oder dauerhaft ignorieren).
-- **Unveränderter LANSCAN-Kern**: `core.py`, `discovery.py`, `integrations.py` (MCP) und `telegram_ui.py` aus `hAI.LANSCAN` bleiben vollständig unangetastet. Das Portal wird sauber als Plugin (`portal.py`) über `install(app, core)` eingehängt.
-- **Mobile-first & Desktop**: Daumengerechte Bottom-Navigation am Smartphone, aufgeräumte 3-Zonen-Topbar am Desktop, Touch-Ziele ≥ 44 px.
-- **8 Themes (100 % LANSCAN-kompatibel)**: `Ocean`, `Forest`, `Sunset` und `Violet` jeweils in **Dunkel** und **Hell** – gespeichert unter `lanscan-appearance` in `localStorage`.
+Hinweis: Der Repository-Name und der Seitenkopf der Oberfläche heißen teilweise noch hAI.LANPortal.
 
 ---
 
-## Zwei Wege zum Single-Container-Deployment
+## Funktionen
 
-### Option A: Integration in dein bestehendes `hAI.LANSCAN` (Empfohlen für Produktivbetrieb)
+| Bereich | Inhalt |
+| :--- | :--- |
+| Portal | Gruppierte Dienst-Karten, Favoriten, Suche, Icons, Notizen, JSON-Backup und Restore. Neue Scan-Funde erscheinen als Vorschläge und lassen sich mit einem Klick übernehmen oder ignorieren. |
+| Scanner | TCP- und HTTP(S)-Scan, Portbereiche werden nie gekürzt, Archiv nicht mehr erreichbarer Dienste, CSV-Export. Scan-Profile (Name, Ziel, Ports), Laufzeit und Restzeitschätzung während eines Scans. |
+| Discovery | Host-Erkennung per TCP-Probe und ARP. |
+| Geräte | Bestand mit Typ, Label, „bekannt“ und „Alarm“. Online-Monitor (Standard alle 120 s) mit Verlauf (Standard 168 h), MAC und Hersteller-Hinweis (kleine eingebaute Tabelle). Ansicht als Tabelle oder Karten. |
+| Werkzeuge | DNS-Lookup, Subnetz-Rechner, TCP-Ping, ICMP-Ping, Traceroute, Export als CSV und JSON. |
+| MCP | 16 Tools über `/mcp`, siehe [INTEGRATIONS.md](INTEGRATIONS.md). |
+| Telegram | Menü, Tagesbericht, Alarme (neues Gerät, Gerät offline oder wieder online), Befehle für Scan, Geräte, Verlauf, Ping, Traceroute. |
+| Metriken | Prometheus-Endpunkt `/metrics` (Gauges für Hosts, Dienste, letzten Monitor-Lauf). |
+| Oberfläche | Vier Paletten (Ocean, Forest, Sunset, Violet) in Dunkel und Hell, mobile Navigation. Tastenkürzel: `/` Suche, `R` Neuladen, `T` Theme. |
 
-Alle fertigen Drop-in-Dateien liegen im Ordner [`docker-integration/`](docker-integration/) (und lassen sich zusätzlich direkt in der Web-App unter **Admin → Single-Container Integrationspaket** als fertiges `.sh`-Installationsskript herunterladen).
-
-1. Dateien aus `docker-integration/` in dein bestehendes `hAI.LANSCAN`-Repository kopieren:
-   - `portal.py` → Projektroot
-   - `server.py` → bestehende `server.py` ersetzen (registriert `portal.install(app, core)` direkt nach `discovery.install`)
-   - `templates/portal.html` → `templates/`
-   - `static/portal.css` & `static/portal.js` → `static/`
-   - `Dockerfile` & `docker-compose.yml` → Projektroot
-2. Container bauen und starten:
-   ```bash
-   docker compose up -d --build
-   ```
-3. Aufrufen unter `http://<dein-host>:8088/`:
-   - `/` → **hAI.LANPortal** (Karten-Dashboard & Vorschläge)
-   - `/scanner` → Unveränderter **hAI.LANSCAN** (Port-Index, Scan starten, Verlauf, Admin)
-   - `/discovery` → Unveränderte **Host-Discovery** (`/24`-Raster & Hostliste)
-
-> **Bestehende Datenbank wird 100 % übernommen:**
-> Der Container nutzt exakt dein vorhandenes Docker-Volume `hai-lanscan-data` (`/data`) und dieselbe SQLite-Datenbank. Alle Tabellen (`services`, `hosts`, `scans`, `settings`, `credentials`, `discovery_*`) bleiben unverändert. `portal.py` legt beim Start lediglich drei neue Tabellen (`portal_groups`, `portal_cards`, `portal_dismissed`) additiv per `CREATE TABLE IF NOT EXISTS` an. Alle bereits gescannten Dienste erscheinen sofort als Kartenvorschläge.
+Beim ersten Start werden bekannte Demo-Daten einmalig entfernt. Echte Scan-Ergebnisse bleiben erhalten.
 
 ---
 
-### Option B: Eigenständiger Container direkt aus diesem Repository
-
-Wenn du die moderne React/Express-Oberfläche inklusive eigener SQLite-Datenbank direkt aus diesem Repo als Container starten möchtest:
-
-1. `.env` aus Vorlage erstellen:
-   ```bash
-   cp .env.example .env
-   ```
-   Optional `ADMIN_PASSWORD` setzen (ohne Passwort startet die Oberfläche direkt im freien Modus; Passwortschutz kann auch jederzeit im Tab **Admin** aktiviert werden).
-2. Sicherstellen, dass das externe Netzwerk existiert (oder in `docker-compose.yml` anpassen):
-   ```bash
-   docker network create highfishnetwork || true
-   ```
-3. Container bauen und starten:
-   ```bash
-   docker compose up -d --build
-   ```
-4. Aufrufen unter `http://<dein-host>:3088/` (Port über `LANPORTAL_PORT` konfigurierbar).
-
-### Automatischer GHCR-Build via GitHub Actions & Pull in Portainer
-
-Im Repository ist der Workflow [`.github/workflows/docker-ghcr.yml`](.github/workflows/docker-ghcr.yml) enthalten:
-
-- Läuft automatisch bei **jedem Push** (auf jedem Branch und Tag) sowie manuell über **Actions → Run workflow**.
-- Führt TypeScript-Check, Produktions-Build, Compose-Validierung und einen Container-Smoke-Test (`/healthz` + Auth-Prüfung) aus.
-- Baut anschließend ein Multi-Arch-Image (`linux/amd64` + `linux/arm64` für x86-Server, Mini-PCs und Raspberry Pi/DietPi) und pusht es automatisch nach **`ghcr.io/<dein-github-user>/<dein-repo>:latest`** (sowie mit Commit-SHA und Git-Tag).
-- Zum direkten Deployen aus GHCR in Portainer liegt die fertige [`compose.portainer.yaml`](compose.portainer.yaml) bereit. *(Falls das GHCR-Paket auf privat steht, in GitHub unter Packages → Package Settings auf „Public“ stellen oder in Portainer mit einem GitHub-PAT mit `read:packages` anmelden.)*
-- *(Hinweis für Option A: Das bestehende `hAI.LANSCAN`-Repository bringt bereits seinen eigenen GHCR-Workflow `.github/workflows/build.yml` mit – sobald du dort die Dateien aus `docker-integration/` eincheckst, baut GitHub Actions automatisch dein kombiniertes Image nach `ghcr.io/jbkunama1/hai.lanscan:latest`.)*
-
----
-
-## Backup & Datenbank-Migration (Portainer / Docker)
-
-Vor einem Container-Wechsel empfiehlt sich immer eine konsistente Sicherung des bestehenden `hai-lanscan-data`-Volumes:
+## Schnellstart (Standalone-Container)
 
 ```bash
-docker stop hai-lanscan
-mkdir -p backups
-docker run --rm \
-  -v hai-lanscan-data:/data:ro \
-  -v "$PWD/backups:/backup" \
-  alpine:3.21 tar czf /backup/lanscan-data-$(date +%F).tgz -C /data .
+cp .env.example .env
+docker network create highfishnetwork || true
+docker compose up -d --build
 ```
 
-- **Bestehenden Portainer-Stack aktualisieren**: `hai-lanscan-data` wird automatisch weiterverwendet.
-- **Neuen Portainer-Stack anlegen**: In `docker-integration/docker-compose.yml` beim Volume `lanscan-data` die Zeile `external: true` aktivieren, damit das bereits bestehende Volume eingebunden wird.
-- **Wichtig**: Niemals `docker compose down -v` ausführen – `-v` löscht das Daten-Volume unwiderruflich.
+Aufruf: `http://<host>:3088/` (Port über `LANPORTAL_PORT`, ersatzweise `LANSCAN_PORT`).
+
+Für Portainer liegt [`compose.portainer.yaml`](compose.portainer.yaml) bereit (Image aus GHCR). Der Workflow unter `.github/workflows` baut bei jedem Push, prüft Lint, Build und einen Container-Smoke-Test und veröffentlicht ein Multi-Arch-Image (`amd64`, `arm64`).
 
 ---
 
-## Umgebungsvariablen
-
-### Option A (`docker-integration/docker-compose.yml` – Flask + hAI.LANSCAN)
+## Konfiguration
 
 | Variable | Standard | Beschreibung |
 | :--- | :--- | :--- |
-| `ADMIN_PASSWORD` | *(erforderlich)* | Administrator-Passwort (mind. 12 Zeichen) |
-| `SECRET_KEY` | *(erforderlich)* | Flask Session-Secret (mind. 32 Zeichen) |
-| `MCP_TOKEN` | *(optional)* | Bearer-Token für MCP/Telegram-Sidecars (mind. 24 Zeichen) |
-| `ALLOWED_NETWORKS` | `192.168.178.0/24` | Erlaubte CIDR-Zielnetze für Scans |
-| `LANSCAN_PORT` | `8088` | Externer Host-Port (Container intern: `8080`) |
-| `COOKIE_SECURE` | `false` | Auf `true` setzen hinter HTTPS-Reverse-Proxy |
-| `TRUSTED_HOSTS` | *(leer)* | Optionale Host-Allowlist (`127.0.0.1` für Healthcheck einschließen) |
+| `LANPORTAL_PORT` | `3088` | Externer Port (Container intern `3000`). Fällt auf `LANSCAN_PORT` zurück. |
+| `ADMIN_PASSWORD` | leer | Passwort für die Oberfläche. Leer bedeutet: kein Login, die App warnt im Log. Nur über Umgebungsvariable, nicht in der Oberfläche änderbar. |
+| `ALLOWED_NETWORKS` | `192.168.178.0/24` | Erlaubte Zielnetze (CIDR, kommagetrennt). Gilt für Scans, Monitor und alle Werkzeuge. |
+| `TRUSTED_HOSTS` | leer | Optionale Host-Header-Allowlist. |
+| `MCP_TOKEN` | leer | Bearer-Token für MCP, Telegram und `/metrics`, mindestens 24 Zeichen. |
+| `TELEGRAM_BOT_TOKEN` | leer | Bot-Token von BotFather. |
+| `TELEGRAM_ADMIN_IDS` | leer | Numerische User-IDs, kommagetrennt. |
+| `TELEGRAM_REPORT_TIME` | `08:00` | Uhrzeit des Tagesberichts. Bei verspätetem Start kommt der Bericht sofort. |
+| `TELEGRAM_TIMEZONE` | `Europe/Berlin` | Zeitzone des Berichts. |
+| `LANPORTAL_DB` | `/data/lanportal.db` | Pfad der SQLite-Datenbank im Container. |
 
-### Option B (`docker-compose.yml` im Root – Express/React App)
-
-| Variable | Standard | Beschreibung |
-| :--- | :--- | :--- |
-| `LANPORTAL_PORT` | `3088` | Externer Host-Port (Container intern: `3000`) |
-| `ADMIN_PASSWORD` | *(leer)* | Optionales Admin-Passwort; leer = Einrichtung im Tab Admin |
-| `ALLOWED_NETWORKS` | `192.168.178.0/24` | Erlaubte private Zielnetze |
-| `LANPORTAL_DB` | `/data/lanportal.db` | Pfad zur SQLite-Datenbank im Container |
+Monitor-Intervall, Verlaufsdauer und Prüf-Ports stellst du im Tab Geräte ein. Sie liegen in der Datenbank.
 
 ---
 
-## Lokale Entwicklung
+## Netzwerkmodus und Rechte
+
+- **Bridge-Netz (Standard in `docker-compose.yml`)**: Der Container sieht nur Docker-Netze. Scans erreichen das LAN über Routing, aber ARP, MAC-Adressen und Hersteller fehlen. Die Oberfläche zeigt dann einen Umgebungs-Hinweis.
+- **Echtes LAN sehen**: `network_mode: host` verwenden (dann `ports` und `networks` entfernen) oder ein macvlan-Netz einrichten.
+- **Traceroute** (UDP) braucht keine Zusatzrechte.
+- **ICMP-Ping** braucht das Programm `ping` (im Image enthalten) und je nach Host das Recht `NET_RAW`. Die Compose-Datei setzt `cap_drop: [ALL]`. Wenn ICMP-Ping scheitert, `cap_add: [NET_RAW]` ergänzen. Der TCP-Ping funktioniert immer.
+
+---
+
+## Daten und Backup
+
+Alles liegt im Volume `hai-lanportal-data` (`/data`). Sicherung:
+
+```bash
+docker stop hai-lanportal
+mkdir -p backups
+docker run --rm \
+  -v hai-lanportal-data:/data:ro \
+  -v "$PWD/backups:/backup" \
+  alpine:3.21 tar czf /backup/lanportal-data-$(date +%F).tgz -C /data .
+```
+
+Niemals `docker compose down -v` ausführen: `-v` löscht das Volume.
+
+Tabellen: `services`, `scans`, `observations`, `hosts`, `discovery_*`, `portal_*` sowie neu `devices`, `host_events`, `scan_profiles`. Alle werden additiv angelegt.
+
+---
+
+## Entwicklung
 
 ```bash
 npm install
-npm run dev
+npm run dev      # Server mit Vite-Middleware auf http://localhost:3000
+npm run lint     # tsc --noEmit
+npm run build    # Frontend nach dist/
 ```
 
-Die App läuft anschließend unter `http://localhost:3000`.
-
-Weitere Skripte:
-- `npm run build` – Produktiv-Build (`dist/`)
-- `npm run lint` – TypeScript-Prüfung (`tsc --noEmit`)
+Das Server-Bundle entsteht im Dockerfile mit esbuild (`server.ts` zieht `integrations.ts`, `extras.ts` und `guards.ts` hinein). Neue Dateien im Projektroot müssen im Dockerfile in der `COPY`-Zeile des Builders stehen.
 
 ---
 
 ## Sicherheit
 
-- **Parametrisierte SQLite-Abfragen**: Alle Datenbankzugriffe nutzen ausschließlich gebundene Parameter.
-- **Strikte URL- & Inhalts-Prüfung**: Portal-Karten akzeptieren nur gültige `http://`- und `https://`-URLs; gescannte Seitentitel und Metadaten werden ausschließlich als sicherer Text gerendert.
-- **Non-Root & minimale Rechte**: Beide Container-Varianten laufen ohne Root-Rechte, mit `cap_drop: [ALL]` und `no-new-privileges:true`.
-- **Authentifizierung**: `hAI.LANSCAN` schützt alle Portal-Routen automatisch über die bestehende Session-Auth + CSRF-Prüfung; die Express-App unterstützt `scrypt`-Passworthashing und serverseitig geprüfte Bearer-Sessions.
+- Alle SQL-Abfragen nutzen gebundene Parameter.
+- Portal-Karten akzeptieren nur `http://` und `https://`. Gescannte Titel und Namen werden als Text gerendert.
+- Anmeldung: Vergleich des Passworts per SHA-256 mit konstanter Zeit, danach ein zufälliges Bearer-Token mit 8 Stunden Laufzeit, nur im Speicher des Servers. Es gibt noch keine Sperre nach Fehlversuchen.
+- Alle Ziele müssen in `ALLOWED_NETWORKS` liegen, auch bei Ping, TCP-Ping und Traceroute.
+- Der Container läuft ohne Root (UID 10001), mit `no-new-privileges`.
+- `MCP_TOKEN` gibt administrative Rechte über die Integrations-Routen. Nicht ins Internet exponieren, für Fernzugriff HTTPS oder VPN verwenden.
+- Telegram überträgt abgefragte LAN-Namen, IPs, Ports und Titel an Telegram.
+
+---
+
+## Stand und Grenzen
+
+Stand: 23.12.2026. Der Code wurde nicht in einer echten Umgebung getestet. Offen sind: Lauf von CI und Container-Start, MCP-Handshake mit einem echten Client, Telegram-Kommunikation, Monitor im echten LAN.
+
+Nicht umgesetzt: Sperre nach Fehlversuchen beim Login, Notizen pro Gerät, globale Zeitleiste, Tailscale-Peers, InfluxDB-Export, Befehlspalette, vollständige Hersteller-Datenbank (OUI).
+
+---
+
+## Option A: Integration in ein bestehendes hAI.LANSCAN (Flask)
+
+Der Ordner [`docker-integration/`](docker-integration/) enthält Drop-in-Dateien (`portal.py`, `server.py`, Templates, Dockerfile, Compose) für das bestehende Flask-Repository hAI.LANSCAN. Dieser Weg ist unabhängig von der Express-App oben und nutzt das Volume `hai-lanscan-data`. Er unterstützt die Funktionen Geräte, Monitor, Werkzeuge und Traceroute nicht.
 
 ---
 
 ## Lizenz
 
-MIT – basiert auf und erweitert [jbkunama1/hAI.LANSCAN](https://github.com/jbkunama1/hAI.LANSCAN).
+MIT. Basiert auf und erweitert [jbkunama1/hAI.LANSCAN](https://github.com/jbkunama1/hAI.LANSCAN). Es wurde kein Code aus NETworkManager übernommen (GPL-3.0).
