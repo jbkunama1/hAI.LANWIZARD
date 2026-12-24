@@ -8,12 +8,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
 COPY package.json ./
 RUN npm install --no-audit --no-fund
 
-COPY index.html tsconfig.json vite.config.ts server.ts integrations.ts extras.ts guards.ts ./
+COPY index.html tsconfig.json vite.config.ts server.ts integrations.ts extras.ts guards.ts webportal.ts start.ts ./
 COPY src ./src
 COPY docker-integration ./docker-integration
 
 RUN npm run build \
-    && npx esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=server.mjs \
+    && npx esbuild start.ts --bundle --platform=node --format=esm --packages=external --outfile=server.mjs \
     && npm prune --omit=dev
 
 FROM node:22-slim AS runtime
@@ -33,10 +33,11 @@ COPY --from=builder /app/docker-integration ./docker-integration
 
 ENV NODE_ENV=production
 ENV PORT=3000
+ENV WEBPORTAL_PORT=3089
 ENV LANPORTAL_DB=/data/lanportal.db
 
 USER lanportal
-EXPOSE 3000
+EXPOSE 3000 3089
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD node -e "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"

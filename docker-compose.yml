@@ -10,9 +10,11 @@ services:
     restart: unless-stopped
     ports:
       - "${LANPORTAL_PORT:-${LANSCAN_PORT:-3088}}:3000"
+      - "${WEBPORTAL_HOST_PORT:-3089}:3089"
     environment:
       NODE_ENV: production
       PORT: 3000
+      WEBPORTAL_PORT: 3089
       LANPORTAL_DB: /data/lanportal.db
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ALLOWED_NETWORKS: ${ALLOWED_NETWORKS:-192.168.178.0/24}
