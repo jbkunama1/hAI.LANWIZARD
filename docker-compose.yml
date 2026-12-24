@@ -10,7 +10,7 @@ services:
     restart: unless-stopped
     ports:
       - "${LANPORTAL_PORT:-${LANSCAN_PORT:-3088}}:3000"
-      - "${WEBPORTAL_HOST_PORT:-3089}:3089"
+      - "${WEBPORTAL_HOST_PORT:-8089}:3089"
     environment:
       NODE_ENV: production
       PORT: 3000
