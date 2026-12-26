@@ -19,9 +19,10 @@
 ![Telegram](https://img.shields.io/badge/Telegram-Bot-26A5E4?style=flat-square&logo=telegram&logoColor=white)
 ![Prometheus](https://img.shields.io/badge/Prometheus-%2Fmetrics-E6522C?style=flat-square&logo=prometheus&logoColor=white)
 ![Themes](https://img.shields.io/badge/Themes-4%20Paletten%20%C3%97%20Hell%2FDunkel-8bb5ff?style=flat-square)
+![Web-Portal](https://img.shields.io/badge/Web--Portal-Port%208089-7c5cff?style=flat-square)
 ![Platforms](https://img.shields.io/badge/Platforms-amd64%20%7C%20arm64-555555?style=flat-square)
 
-> **Ein Container, eine Oberfläche:** LAN-Kartenportal, Port-Scanner (aus [hAI.LANSCAN](https://github.com/jbkunama1/hAI.LANSCAN)), Host-Discovery, Geräteüberwachung mit Verlauf, Netzwerk-Werkzeuge, MCP-Server und Telegram-Bot.
+> **Ein Container, eine Oberfläche:** LAN-Kartenportal, Port-Scanner (aus [hAI.LANSCAN](https://github.com/jbkunama1/hAI.LANSCAN)), Host-Discovery, Geräteüberwachung mit Verlauf, Netzwerk-Werkzeuge, MCP-Server, Telegram-Bot und ein eigenes Web-Portal für alle Webdienste im LAN.
 
 Hinweis: Der Repository-Name und der Seitenkopf der Oberfläche heißen teilweise noch hAI.LANPortal.
 
@@ -32,6 +33,7 @@ Hinweis: Der Repository-Name und der Seitenkopf der Oberfläche heißen teilweis
 | | Bereich | Inhalt |
 | :-: | :--- | :--- |
 | 🗂️ | **Portal** | Gruppierte Dienst-Karten in sieben Ansichten (Karten, Grid, Kacheln, Liste, Kompakt, 3 Zeilen, Bento), Favoriten, Suche, Icons, Notizen, JSON-Backup und Restore. Neue Scan-Funde erscheinen als Vorschläge und lassen sich mit einem Klick übernehmen oder ignorieren. |
+| 🪟 | **Web-Portal** | Eigene Seite auf Port 8089 (intern 3089) nur für Dienste, die im Browser laufen. Jeder Scan-Fund wird zusätzlich per HTTP(S) geprüft und mit dem Tag `web` gespeichert. Glas-Design, mobile first, Suche, Filter Alle / Online / Offline, Hell und Dunkel. Siehe [Web-Portal](#-web-portal). |
 | 🔍 | **Scanner** | TCP- und HTTP(S)-Scan, Portbereiche werden nie gekürzt, Archiv nicht mehr erreichbarer Dienste, CSV-Export. Scan-Profile (Name, Ziel, Ports), Laufzeit und Restzeitschätzung während eines Scans. |
 | 📡 | **Discovery** | Host-Erkennung per TCP-Probe und ARP. |
 | 🖥️ | **Geräte** | Bestand mit Typ, Label, „bekannt“ und „Alarm“. Online-Monitor (Standard alle 120 s) mit Verlauf (Standard 168 h), MAC und Hersteller-Hinweis (kleine eingebaute Tabelle). Ansicht als Tabelle oder Karten. |
@@ -45,24 +47,44 @@ Beim ersten Start werden bekannte Demo-Daten einmalig entfernt. Echte Scan-Ergeb
 
 ---
 
+## 🪟 Web-Portal
+
+Eine zweite, eigenständige Übersichtsseite im selben Container. Sie zeigt nur Dienste, die du im Browser öffnen kannst, also keine reinen Hosts und keine Dienste wie SSH, DNS, SMB, MQTT oder Datenbanken.
+
+- **Aufruf:** `http://<host>:8089/` (Host-Port über `WEBPORTAL_HOST_PORT`, im Container `3089`).
+- **Prüfung:** Nach jedem fertigen Scan und danach alle 15 Minuten schickt das Portal an jeden aktiven Scan-Fund (außer den genannten Nicht-Web-Diensten) einen echten HTTP(S)-GET. Es speichert Titel, Statuscode, Server-Header, Content-Type und Antwortzeit. Während ein Scan läuft, pausiert die Prüfung. Mit dem Button „Neu prüfen“ startest du sie sofort.
+- **Tag:** Bestätigte Funde stehen mit `tag = 'web'` in der Tabelle `web_services`. Antwortet ein Dienst nicht mehr, wird er mit `alive = 0` markiert und als Offline angezeigt.
+- **Anzeige:** Karten mit Verlaufs-Kachel, Titel, IP:Port, Statuscode, Schema, Antwortzeit und Server. Ein Klick öffnet den Dienst in einem neuen Tab. Es gibt eine Suche (Titel, IP, Port, Server, Taste `/`), die Filter Alle / Online / Offline mit Zählern, einen Hell/Dunkel-Umschalter und einen schwebenden Neu-prüfen-Button.
+- **Design:** Glas-Optik (Weichzeichner, Lichtkante, schwebende Farbverläufe), mobile first mit 1 bis 4 Spalten, ohne externe Schriften oder Bilder.
+- **Zugriff:** Es gilt dasselbe `ADMIN_PASSWORD` wie im Hauptportal. Nach 5 Fehlversuchen pro IP sperrt die Anmeldung 15 Minuten. `ALLOWED_NETWORKS` und `TRUSTED_HOSTS` gelten auch hier. Ohne `ADMIN_PASSWORD` ist die Seite offen.
+- **Abschalten:** `WEBPORTAL_PORT=0` deaktiviert das Web-Portal.
+
+---
+
 ## 🧩 Architektur
 
 ```mermaid
 flowchart LR
-    Browser[🌐 Browser / Mobile] -->|HTTP| App
+    Browser[🌐 Browser / Mobile] -->|HTTP :8088| App
+    Browser -->|HTTP :8089| WP
     Client[🤖 MCP-Client] -->|/mcp + Bearer| App
     Prom[📊 Prometheus] -->|/metrics| App
     TG[💬 Telegram] <-->|Long Polling| App
     subgraph Container[🐳 hai-lanportal]
-        App[Express + React/Vite]
+        App[Express + React/Vite :3000]
+        WP[webportal.ts<br/>Web-Portal :3089]
         Ext[extras.ts<br/>Monitor, Werkzeuge]
         DB[(SQLite<br/>/data/lanportal.db)]
         App --- Ext
         App --- DB
         Ext --- DB
+        WP --- DB
     end
     App -->|TCP, ARP, Ping, Traceroute| LAN[🏠 LAN<br/>ALLOWED_NETWORKS]
+    WP -->|HTTP GET Prüfung| LAN
 ```
+
+Der externe Standardport des Hauptportals ist `3088` (im Diagramm als `:8088` nur vereinfacht). Maßgeblich ist `LANPORTAL_PORT`.
 
 ---
 
@@ -77,7 +99,8 @@ docker compose pull
 docker compose up -d
 ```
 
-Aufruf: `http://<host>:3088/` (Port über `LANPORTAL_PORT`, ersatzweise `LANSCAN_PORT`).
+Aufruf Hauptportal: `http://<host>:3088/` (Port über `LANPORTAL_PORT`, ersatzweise `LANSCAN_PORT`).
+Aufruf Web-Portal: `http://<host>:8089/` (Port über `WEBPORTAL_HOST_PORT`).
 
 ### Portainer
 
@@ -105,10 +128,12 @@ Das Image baut der Workflow unter `.github/workflows` bei jedem Push. Er prüft 
 
 | Variable | Standard | Beschreibung |
 | :--- | :--- | :--- |
-| `LANPORTAL_PORT` | `3088` | Externer Port (Container intern `3000`). Fällt auf `LANSCAN_PORT` zurück. |
+| `LANPORTAL_PORT` | `3088` | Externer Port des Hauptportals (Container intern `3000`). Fällt auf `LANSCAN_PORT` zurück. |
+| `WEBPORTAL_HOST_PORT` | `8089` | Externer Port des Web-Portals (Container intern `3089`). |
+| `WEBPORTAL_PORT` | `3089` | Interner Port des Web-Portals im Container. `0` schaltet es ab. Darf nicht gleich `PORT` sein. |
 | `LANPORTAL_VERSION` | `latest` | Image-Tag. |
-| `ADMIN_PASSWORD` | leer | Passwort für die Oberfläche. Leer bedeutet: kein Login, die App warnt im Log. Nur über Umgebungsvariable, nicht in der Oberfläche änderbar. |
-| `ALLOWED_NETWORKS` | `192.168.178.0/24` | Erlaubte Zielnetze (CIDR, kommagetrennt). Gilt für Scans, Monitor und alle Werkzeuge. |
+| `ADMIN_PASSWORD` | leer | Passwort für beide Oberflächen. Leer bedeutet: kein Login, die App warnt im Log. Nur über Umgebungsvariable, nicht in der Oberfläche änderbar. |
+| `ALLOWED_NETWORKS` | `192.168.178.0/24` | Erlaubte Zielnetze (CIDR, kommagetrennt). Gilt für Scans, Monitor, Werkzeuge und die Web-Portal-Prüfung. |
 | `TRUSTED_HOSTS` | leer | Optionale Host-Header-Allowlist. |
 | `MCP_TOKEN` | leer | Bearer-Token für MCP, Telegram und `/metrics`, mindestens 24 Zeichen. |
 | `TELEGRAM_BOT_TOKEN` | leer | Bot-Token von BotFather. |
@@ -124,9 +149,10 @@ Monitor-Intervall, Verlaufsdauer und Prüf-Ports stellst du im Tab Geräte ein. 
 ## 🌐 Netzwerkmodus und Rechte
 
 - **Bridge-Netz (Standard in `docker-compose.yml`)**: Der Container sieht nur Docker-Netze. Scans erreichen das LAN über Routing, aber ARP, MAC-Adressen und Hersteller fehlen. Die Oberfläche zeigt dann einen Umgebungs-Hinweis.
-- **Echtes LAN sehen (optional, nicht getestet)**: `network_mode: host` verwenden (dann `ports` und `networks` entfernen, `PORT` auf den gewünschten Host-Port setzen) oder ein macvlan-Netz einrichten. Ein erster Versuch mit Host-Modus startete beim Besitzer nicht, die Ursache ist offen.
+- **Echtes LAN sehen (optional, nicht getestet)**: `network_mode: host` verwenden (dann `ports` und `networks` entfernen, `PORT` auf den gewünschten Host-Port setzen, beim Web-Portal entspricht `WEBPORTAL_PORT` dann dem Host-Port) oder ein macvlan-Netz einrichten. Ein erster Versuch mit Host-Modus startete beim Besitzer nicht, die Ursache ist offen.
 - **Traceroute** (UDP) braucht keine Zusatzrechte.
 - **ICMP-Ping** braucht das Programm `ping` (im Image enthalten) und je nach Host das Recht `NET_RAW`. Die Compose-Datei setzt `cap_drop: [ALL]`. Wenn ICMP-Ping scheitert, `cap_add: [NET_RAW]` ergänzen. Der TCP-Ping funktioniert immer.
+- Die HTTP(S)-Prüfung des Web-Portals braucht keine Zusatzrechte.
 
 ---
 
@@ -145,7 +171,7 @@ docker run --rm \
 
 > ⚠️ Niemals `docker compose down -v` ausführen: `-v` löscht das Volume.
 
-Tabellen: `services`, `scans`, `observations`, `hosts`, `discovery_*`, `portal_*` sowie neu `devices`, `host_events`, `scan_profiles`. Alle werden additiv angelegt.
+Tabellen: `services`, `scans`, `observations`, `hosts`, `discovery_*`, `portal_*` sowie neu `devices`, `host_events`, `scan_profiles` und `web_services` (Web-Portal, mit Tag `web`). Alle werden additiv angelegt.
 
 ---
 
@@ -158,7 +184,9 @@ npm run lint     # tsc --noEmit
 npm run build    # Frontend nach dist/
 ```
 
-Das Server-Bundle entsteht im Dockerfile mit esbuild (`server.ts` zieht `integrations.ts`, `extras.ts` und `guards.ts` hinein). Neue Dateien im Projektroot müssen im Dockerfile in der `COPY`-Zeile des Builders stehen.
+Das Server-Bundle entsteht im Dockerfile mit esbuild aus `start.ts`. `start.ts` lädt `server.ts` (das `integrations.ts`, `extras.ts` und `guards.ts` hineinzieht) und startet danach das Web-Portal aus `webportal.ts`. Neue Dateien im Projektroot müssen im Dockerfile in der `COPY`-Zeile des Builders stehen.
+
+Im Entwicklungsmodus (`npm run dev`) läuft nur `server.ts`. Das Web-Portal startet dort nicht, weil es über `start.ts` eingebunden wird.
 
 Lokaler Image-Build ohne GHCR: `docker build -t hai-lanportal:local .` und in `docker-compose.yml` vorübergehend `image` auf diesen Namen setzen.
 
@@ -167,8 +195,10 @@ Lokaler Image-Build ohne GHCR: `docker build -t hai-lanportal:local .` und in `d
 ```
 hAI.LANWIZARD/
 ├── docker-compose.yml        ← Stack, zieht das GHCR-Image
-├── Dockerfile                ← Multi-Stage-Build (Node 22)
+├── Dockerfile                ← Multi-Stage-Build (Node 22), Bundle aus start.ts
+├── start.ts                  ← Einstieg: server.ts laden, Web-Portal starten
 ├── server.ts                 ← Express, SQLite, Portal-API, Scan, Auth
+├── webportal.ts              ← Web-Portal (Port 3089): Prüfung, API, Glas-Seite
 ├── integrations.ts           ← MCP-Endpunkt und Telegram-Bot
 ├── extras.ts                 ← Geräte, Monitor, Werkzeuge, Metriken
 ├── guards.ts                 ← ALLOWED_NETWORKS, TRUSTED_HOSTS
@@ -185,26 +215,28 @@ hAI.LANWIZARD/
 ## 🔒 Sicherheit
 
 - Alle SQL-Abfragen nutzen gebundene Parameter.
-- Portal-Karten akzeptieren nur `http://` und `https://`. Gescannte Titel und Namen werden als Text gerendert.
-- Anmeldung: Vergleich des Passworts per SHA-256 mit konstanter Zeit, danach ein zufälliges Bearer-Token mit 8 Stunden Laufzeit, nur im Speicher des Servers. Es gibt noch keine Sperre nach Fehlversuchen.
+- Portal-Karten akzeptieren nur `http://` und `https://`. Gescannte Titel und Namen werden als Text gerendert. Das gilt auch für das Web-Portal, das Titel per `textContent` setzt und nur `http(s)`-Links anzeigt.
+- Anmeldung: Vergleich des Passworts per SHA-256 mit konstanter Zeit, danach ein zufälliges Bearer-Token mit 8 Stunden Laufzeit, nur im Speicher des Servers. Das Hauptportal hat noch keine Sperre nach Fehlversuchen. Das Web-Portal sperrt nach 5 Fehlversuchen pro IP für 15 Minuten.
+- Das Web-Portal setzt eine Content-Security-Policy ohne externe Quellen und lädt keine Fremdinhalte.
+- Die HTTP(S)-Prüfung akzeptiert selbstsignierte Zertifikate (LAN-Dienste) und fragt nur Ziele aus `ALLOWED_NETWORKS` ab.
 - Alle Ziele müssen in `ALLOWED_NETWORKS` liegen, auch bei Ping, TCP-Ping und Traceroute.
 - Der Container läuft ohne Root (UID 10001), mit `no-new-privileges`.
-- `MCP_TOKEN` gibt administrative Rechte über die Integrations-Routen. Nicht ins Internet exponieren, für Fernzugriff HTTPS oder VPN verwenden.
+- `MCP_TOKEN` gibt administrative Rechte über die Integrations-Routen. Nicht ins Internet exponieren, für Fernzugriff HTTPS oder VPN verwenden. Das gilt genauso für die Ports 3088 und 8089.
 - Telegram überträgt abgefragte LAN-Namen, IPs, Ports und Titel an Telegram.
 
 ---
 
 ## 📋 Stand und Grenzen
 
-Stand: 23.12.2026. Der Code wurde nicht in einer echten Umgebung getestet. Offen sind: Lauf von CI und Container-Start, MCP-Handshake mit einem echten Client, Telegram-Kommunikation, Monitor im echten LAN.
+Stand: 25.12.2026. Der Code wurde nicht in einer echten Umgebung getestet. Offen sind: Lauf von CI und Container-Start, MCP-Handshake mit einem echten Client, Telegram-Kommunikation, Monitor im echten LAN sowie das Web-Portal (Typprüfung, Start, HTTP-Prüfung, Darstellung auf echten Geräten).
 
-Nicht umgesetzt: Sperre nach Fehlversuchen beim Login, Notizen pro Gerät, globale Zeitleiste, Tailscale-Peers, InfluxDB-Export, Befehlspalette, vollständige Hersteller-Datenbank (OUI), im Admin-Tab einstellbare Standard-Ansichten.
+Nicht umgesetzt: Sperre nach Fehlversuchen beim Login des Hauptportals, Notizen pro Gerät, globale Zeitleiste, Tailscale-Peers, InfluxDB-Export, Befehlspalette, vollständige Hersteller-Datenbank (OUI), im Admin-Tab einstellbare Standard-Ansichten, Web-Portal im Entwicklungsmodus.
 
 ---
 
 ## 🧩 Option A: Integration in ein bestehendes hAI.LANSCAN (Flask)
 
-Der Ordner [`docker-integration/`](docker-integration/) enthält Drop-in-Dateien (`portal.py`, `server.py`, Templates, Dockerfile, Compose) für das bestehende Flask-Repository hAI.LANSCAN. Dieser Weg ist unabhängig von der Express-App oben und nutzt das Volume `hai-lanscan-data`. Er unterstützt die Funktionen Geräte, Monitor, Werkzeuge und Traceroute nicht.
+Der Ordner [`docker-integration/`](docker-integration/) enthält Drop-in-Dateien (`portal.py`, `server.py`, Templates, Dockerfile, Compose) für das bestehende Flask-Repository hAI.LANSCAN. Dieser Weg ist unabhängig von der Express-App oben und nutzt das Volume `hai-lanscan-data`. Er unterstützt die Funktionen Geräte, Monitor, Werkzeuge, Traceroute und Web-Portal nicht.
 
 ---
 
